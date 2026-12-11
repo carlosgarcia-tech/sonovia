@@ -5,9 +5,11 @@
 //! so the same use case will serve the future audiobook scheduler.
 
 mod config;
+mod documents;
 mod metadata;
 mod synthesizer;
 
 pub use config::{LanguageChoice, SynthesisConfig};
+pub use documents::{extract_document_chapter, inspect_document};
 pub use metadata::{BoundaryMetadata, SynthesisMetadata, METADATA_SCHEMA_VERSION};
 pub use synthesizer::{SpeechSynthesizer, SynthesisReport};

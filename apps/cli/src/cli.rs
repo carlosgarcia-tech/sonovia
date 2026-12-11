@@ -20,7 +20,39 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Synthesize text into MP3 audio.
-    Tts(TtsArgs),
+    Tts(Box<TtsArgs>),
+    /// List metadata and chapters of an EPUB or PDF book.
+    Inspect(InspectArgs),
+    /// Extract one chapter as plain text.
+    Extract(ExtractArgs),
+}
+
+/// Arguments for `sonovia inspect`.
+#[derive(Debug, Args)]
+pub struct InspectArgs {
+    /// EPUB or PDF file to inspect.
+    #[arg(long, value_name = "FILE")]
+    pub input: PathBuf,
+
+    /// Pretty-print the JSON output.
+    #[arg(long)]
+    pub pretty: bool,
+}
+
+/// Arguments for `sonovia extract`.
+#[derive(Debug, Args)]
+pub struct ExtractArgs {
+    /// EPUB or PDF file to read.
+    #[arg(long, value_name = "FILE")]
+    pub input: PathBuf,
+
+    /// One-based chapter index shown by `sonovia inspect`.
+    #[arg(long, value_name = "N")]
+    pub chapter: usize,
+
+    /// Write text to this file instead of standard output.
+    #[arg(long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
 }
 
 /// Arguments for `sonovia tts`.
@@ -170,7 +202,9 @@ mod tests {
             "--timeout-ms",
             "1500",
         ]);
-        let Command::Tts(args) = cli.command;
+        let Command::Tts(args) = cli.command else {
+            panic!("expected tts command");
+        };
         let paths = args.paths();
         assert_eq!(paths.input, Some(PathBuf::from("in.txt")));
         assert_eq!(paths.audio_out, Some(PathBuf::from("out.mp3")));
@@ -179,5 +213,32 @@ mod tests {
         assert_eq!(overrides.profile.as_deref(), Some("technical"));
         assert_eq!(overrides.request_timeout_ms, Some(1_500));
         assert_eq!(overrides.retries, None);
+    }
+
+    #[test]
+    fn parses_inspect_and_extract_arguments() {
+        let cli = Cli::parse_from(["sonovia", "inspect", "--input", "book.epub", "--pretty"]);
+        let Command::Inspect(args) = cli.command else {
+            panic!("expected inspect command");
+        };
+        assert_eq!(args.input, PathBuf::from("book.epub"));
+        assert!(args.pretty);
+
+        let cli = Cli::parse_from([
+            "sonovia",
+            "extract",
+            "--input",
+            "book.pdf",
+            "--chapter",
+            "3",
+            "--output",
+            "chapter.txt",
+        ]);
+        let Command::Extract(args) = cli.command else {
+            panic!("expected extract command");
+        };
+        assert_eq!(args.input, PathBuf::from("book.pdf"));
+        assert_eq!(args.chapter, 3);
+        assert_eq!(args.output, Some(PathBuf::from("chapter.txt")));
     }
 }

@@ -3,7 +3,7 @@
 //! Codes are part of the CLI contract, so they live in one place and are
 //! mapped from typed errors instead of being chosen ad hoc.
 
-use sonovia_domain::TtsError;
+use sonovia_domain::{DocumentError, TtsError};
 
 /// Success.
 pub const OK: u8 = 0;
@@ -19,6 +19,20 @@ pub const ENGINE: u8 = 5;
 pub const SYNTHESIS: u8 = 6;
 /// Reading or writing local data failed.
 pub const IO: u8 = 7;
+/// The book could not be imported, parsed or selected.
+pub const DOCUMENT: u8 = 8;
+
+/// Maps a document import error to its documented exit code.
+pub fn code_for_document(error: &DocumentError) -> u8 {
+    match error {
+        DocumentError::Io(_) => IO,
+        DocumentError::UnsupportedFormat(_)
+        | DocumentError::Encrypted
+        | DocumentError::Parse(_)
+        | DocumentError::Empty
+        | DocumentError::ChapterNotFound { .. } => DOCUMENT,
+    }
+}
 
 /// Maps a typed error to its documented exit code.
 pub fn code_for(error: &TtsError) -> u8 {
@@ -57,5 +71,27 @@ mod tests {
         assert_eq!(code_for(&TtsError::Timeout(Duration::from_secs(1))), 5);
         assert_eq!(code_for(&TtsError::Synthesis("x".to_owned())), 6);
         assert_eq!(code_for(&TtsError::Io(std::io::Error::other("x"))), 7);
+    }
+
+    #[test]
+    fn matches_the_document_exit_table() {
+        assert_eq!(
+            code_for_document(&DocumentError::UnsupportedFormat("x".to_owned())),
+            8
+        );
+        assert_eq!(code_for_document(&DocumentError::Encrypted), 8);
+        assert_eq!(code_for_document(&DocumentError::Parse("x".to_owned())), 8);
+        assert_eq!(code_for_document(&DocumentError::Empty), 8);
+        assert_eq!(
+            code_for_document(&DocumentError::ChapterNotFound {
+                requested: 3,
+                available: 1
+            }),
+            8
+        );
+        assert_eq!(
+            code_for_document(&DocumentError::Io(std::io::Error::other("x"))),
+            7
+        );
     }
 }
