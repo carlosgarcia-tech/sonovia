@@ -60,6 +60,8 @@ fn help_exits_successfully() {
     assert!(stdout.contains("inspect"), "help was: {stdout}");
     assert!(stdout.contains("extract"), "help was: {stdout}");
     assert!(stdout.contains("render"), "help was: {stdout}");
+    assert!(stdout.contains("assemble"), "help was: {stdout}");
+    assert!(stdout.contains("progress"), "help was: {stdout}");
 }
 
 #[test]
@@ -313,4 +315,217 @@ fn render_missing_document_exits_with_the_io_code() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("E_IO"), "stderr was: {stderr}");
     assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn assemble_missing_document_exits_with_the_io_code() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("absent.epub");
+    let store = directory.path().join("library.db");
+
+    let output = sonovia()
+        .args([
+            "assemble",
+            "--input",
+            path.to_str().expect("utf-8 path"),
+            "--store",
+            store.to_str().expect("utf-8 path"),
+            "--output",
+            directory.path().join("audio").to_str().expect("utf-8 path"),
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+
+    assert_eq!(output.status.code(), Some(7));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E_IO"), "stderr was: {stderr}");
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn progress_on_an_unrendered_book_exits_with_the_assembly_code() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let book = directory.path().join("book.epub");
+    std::fs::write(&book, b"placeholder").expect("book");
+    let store = directory.path().join("library.db");
+
+    let output = sonovia()
+        .args([
+            "progress",
+            "--input",
+            book.to_str().expect("utf-8 path"),
+            "--chapter",
+            "1",
+            "--store",
+            store.to_str().expect("utf-8 path"),
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+
+    assert_eq!(output.status.code(), Some(11));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("E_PROGRESS_NO_BOOK"),
+        "stderr was: {stderr}"
+    );
+    assert!(output.stdout.is_empty());
+}
+
+#[cfg(unix)]
+fn fake_audio_tools(directory: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let write = |name: &str, body: &str| {
+        let path = directory.join(name);
+        std::fs::write(&path, body).expect("fake tool");
+        let mut permissions = std::fs::metadata(&path).expect("metadata").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&path, permissions).expect("executable");
+        path
+    };
+    let ffmpeg = write(
+        "ffmpeg",
+        "#!/bin/sh\nfor last in \"$@\"; do :; done\nprintf 'audio' > \"$last\"\n",
+    );
+    let ffprobe = write("ffprobe", "#!/bin/sh\nprintf '1.0\\n'\n");
+    (ffmpeg, ffprobe)
+}
+
+#[cfg(unix)]
+fn seed_rendered_chapter(store_path: &std::path::Path, book_path: &str) {
+    use sonovia_domain::{AudiobookStore, BookRecord, ChapterRecord, DocumentFormat};
+    use sonovia_persistence::SqliteStore;
+
+    let store = SqliteStore::open(store_path).expect("store");
+    let book = BookRecord {
+        path: book_path.to_owned(),
+        format: DocumentFormat::Epub,
+        title: Some("Prueba".to_owned()),
+        authors: vec!["Ana".to_owned()],
+        language: Some("es".to_owned()),
+        publisher: None,
+    };
+    let book_id = store.upsert_book(&book).expect("book");
+    let chapter = ChapterRecord {
+        index: 1,
+        parser_id: "epub:ch1".to_owned(),
+        title: "Capítulo 1".to_owned(),
+        level: 1,
+        text: "Uno. Dos.".to_owned(),
+    };
+    let chapter_id = store.upsert_chapter(book_id, &chapter).expect("chapter");
+    let fragments = store
+        .sync_fragments(chapter_id, &["Uno.".to_owned(), "Dos.".to_owned()])
+        .expect("fragments");
+    for fragment in fragments {
+        assert!(store.claim_fragment(fragment.id, 1).expect("claim"));
+        store
+            .mark_validated(fragment.id, b"audio", Some(500))
+            .expect("validate");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn assemble_writes_chapters_and_a_manifest() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let book = directory.path().join("book.epub");
+    std::fs::write(&book, b"placeholder").expect("book");
+    let book_path = std::fs::canonicalize(&book)
+        .expect("canonical")
+        .to_string_lossy()
+        .into_owned();
+    let store = directory.path().join("library.db");
+    seed_rendered_chapter(&store, &book_path);
+    let output_dir = directory.path().join("audio");
+    let (ffmpeg, ffprobe) = fake_audio_tools(directory.path());
+
+    let output = sonovia()
+        .args([
+            "assemble",
+            "--input",
+            book.to_str().expect("utf-8 path"),
+            "--store",
+            store.to_str().expect("utf-8 path"),
+            "--output",
+            output_dir.to_str().expect("utf-8 path"),
+        ])
+        .env("SONOVIA_FFMPEG", &ffmpeg)
+        .env("SONOVIA_FFPROBE", &ffprobe)
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["chapters"][0]["file"], "chapter-0001.mp3");
+    assert_eq!(json["chapters"][0]["fragments"], 2);
+    assert_eq!(json["chapters"][0]["expected_ms"], 1_000);
+    assert_eq!(json["chapters"][0]["measured_ms"], 1_000);
+    assert_eq!(json["chapters"][0]["within_tolerance"], true);
+    assert_eq!(json["skipped"].as_array().expect("skipped").len(), 0);
+    assert!(output_dir.join("chapter-0001.mp3").is_file());
+    assert!(output_dir.join("manifest.json").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn progress_sets_shows_and_clears_the_resume_point() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let book = directory.path().join("book.epub");
+    std::fs::write(&book, b"placeholder").expect("book");
+    let book_path = std::fs::canonicalize(&book)
+        .expect("canonical")
+        .to_string_lossy()
+        .into_owned();
+    let store = directory.path().join("library.db");
+    seed_rendered_chapter(&store, &book_path);
+    let base = [
+        "progress",
+        "--input",
+        book.to_str().expect("utf-8 path"),
+        "--chapter",
+        "1",
+        "--store",
+        store.to_str().expect("utf-8 path"),
+    ];
+
+    let set = sonovia()
+        .args(base)
+        .args(["--fragment", "1", "--offset-ms", "750"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+    assert_eq!(set.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_slice(&set.stdout).expect("valid JSON");
+    assert_eq!(json["action"], "set");
+    assert_eq!(json["position"]["fragment_index"], 1);
+    assert_eq!(json["position"]["offset_ms"], 750);
+
+    let shown = sonovia()
+        .args(base)
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+    let json: serde_json::Value = serde_json::from_slice(&shown.stdout).expect("valid JSON");
+    assert_eq!(json["action"], "show");
+    assert_eq!(json["position"]["offset_ms"], 750);
+
+    let cleared = sonovia()
+        .args(base)
+        .arg("--clear")
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+    let json: serde_json::Value = serde_json::from_slice(&cleared.stdout).expect("valid JSON");
+    assert_eq!(json["action"], "clear");
+    assert!(json["position"].is_null());
 }

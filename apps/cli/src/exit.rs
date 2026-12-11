@@ -3,7 +3,8 @@
 //! Codes are part of the CLI contract, so they live in one place and are
 //! mapped from typed errors instead of being chosen ad hoc.
 
-use sonovia_application::RenderError;
+use crate::progress::ProgressError;
+use sonovia_application::{AssemblyError, RenderError};
 use sonovia_domain::{DocumentError, TtsError};
 
 /// Success.
@@ -24,6 +25,10 @@ pub const IO: u8 = 7;
 pub const DOCUMENT: u8 = 8;
 /// The persistent store could not be read or written.
 pub const STORE: u8 = 9;
+/// FFmpeg or ffprobe is missing or failed.
+pub const AUDIO: u8 = 10;
+/// The book has not been rendered or has no assembliable chapters.
+pub const ASSEMBLY: u8 = 11;
 
 /// Maps a document import error to its documented exit code.
 pub fn code_for_document(error: &DocumentError) -> u8 {
@@ -44,6 +49,24 @@ pub fn code_for_render(error: &RenderError) -> u8 {
         RenderError::Tts(error) => code_for(error),
         RenderError::Store(_) => STORE,
         RenderError::Worker(_) => SYNTHESIS,
+    }
+}
+
+/// Maps an assembly error to its documented exit code.
+pub fn code_for_assembly(error: &AssemblyError) -> u8 {
+    match error {
+        AssemblyError::BookNotRendered { .. } | AssemblyError::NoChapters { .. } => ASSEMBLY,
+        AssemblyError::Store(_) => STORE,
+        AssemblyError::Audio(_) => AUDIO,
+        AssemblyError::Io { .. } => IO,
+    }
+}
+
+/// Maps a progress error to its documented exit code.
+pub fn code_for_progress(error: &ProgressError) -> u8 {
+    match error {
+        ProgressError::BookNotRendered { .. } | ProgressError::ChapterNotFound { .. } => ASSEMBLY,
+        ProgressError::Store(_) => STORE,
     }
 }
 
@@ -120,5 +143,69 @@ mod tests {
             9
         );
         assert_eq!(code_for_render(&RenderError::Worker("x".to_owned())), 6);
+    }
+
+    #[test]
+    fn matches_the_assembly_exit_table() {
+        use sonovia_domain::AudioError;
+
+        assert_eq!(
+            code_for_assembly(&AssemblyError::BookNotRendered {
+                path: "book.epub".to_owned()
+            }),
+            11
+        );
+        assert_eq!(
+            code_for_assembly(&AssemblyError::NoChapters {
+                book: "book.epub".to_owned()
+            }),
+            11
+        );
+        assert_eq!(
+            code_for_assembly(&AssemblyError::Audio(AudioError::NoFragments)),
+            10
+        );
+        assert_eq!(
+            code_for_assembly(&AssemblyError::Store(
+                sonovia_domain::StoreError::NotFound {
+                    entity: "book",
+                    id: 1,
+                }
+            )),
+            9
+        );
+        assert_eq!(
+            code_for_assembly(&AssemblyError::Io {
+                context: "write",
+                reason: "denied".to_owned(),
+            }),
+            7
+        );
+    }
+
+    #[test]
+    fn matches_the_progress_exit_table() {
+        assert_eq!(
+            code_for_progress(&ProgressError::BookNotRendered {
+                path: "book.epub".to_owned()
+            }),
+            11
+        );
+        assert_eq!(
+            code_for_progress(&ProgressError::ChapterNotFound {
+                book: "book.epub".to_owned(),
+                index: 9,
+            }),
+            11
+        );
+        assert_eq!(
+            code_for_progress(&ProgressError::Store(
+                sonovia_domain::StoreError::NotFound {
+                    entity: "chapter",
+                    id: 1,
+                }
+            )),
+            9
+        );
     }
 }

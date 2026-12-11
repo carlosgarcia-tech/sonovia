@@ -27,6 +27,10 @@ pub enum Command {
     Extract(ExtractArgs),
     /// Render one chapter into resumable fragments in a SQLite store.
     Render(Box<RenderArgs>),
+    /// Join rendered chapters into MP3 files plus a manifest.
+    Assemble(Box<AssembleArgs>),
+    /// Show, set or clear the resume point of a rendered chapter.
+    Progress(Box<ProgressArgs>),
 }
 
 /// Arguments for `sonovia inspect`.
@@ -225,6 +229,62 @@ pub struct RenderArgs {
     pub synthesis: SynthesisOptions,
 }
 
+/// Arguments for `sonovia assemble`.
+#[derive(Debug, Args)]
+pub struct AssembleArgs {
+    /// EPUB or PDF file that was rendered into the store.
+    #[arg(long, value_name = "FILE")]
+    pub input: PathBuf,
+
+    /// SQLite database that contains the rendered fragments.
+    #[arg(long, value_name = "FILE", default_value = "sonovia.db")]
+    pub store: PathBuf,
+
+    /// Directory that receives the chapter MP3 files and the manifest.
+    #[arg(long, value_name = "DIR", default_value = "audiobook")]
+    pub output: PathBuf,
+
+    /// Allowed difference between expected and measured duration.
+    #[arg(long = "tolerance-ms", value_name = "MS", default_value_t = 1_000)]
+    pub tolerance_ms: u64,
+
+    /// Pretty-print the JSON output.
+    #[arg(long)]
+    pub pretty: bool,
+}
+
+/// Arguments for `sonovia progress`.
+#[derive(Debug, Args)]
+pub struct ProgressArgs {
+    /// EPUB or PDF file that was rendered into the store.
+    #[arg(long, value_name = "FILE")]
+    pub input: PathBuf,
+
+    /// One-based chapter index shown by `sonovia inspect`.
+    #[arg(long, value_name = "N")]
+    pub chapter: usize,
+
+    /// SQLite database that contains the chapter.
+    #[arg(long, value_name = "FILE", default_value = "sonovia.db")]
+    pub store: PathBuf,
+
+    /// Fragment index to save as the resume point.
+    #[arg(long, value_name = "N")]
+    pub fragment: Option<usize>,
+
+    /// Offset inside the fragment, in milliseconds. Requires `--fragment`.
+    #[arg(long = "offset-ms", value_name = "MS", requires = "fragment")]
+    pub offset_ms: Option<u64>,
+
+    /// Remove the resume point instead of reading or writing it.
+    #[arg(long, conflicts_with_all = ["fragment", "offset_ms"])]
+    pub clear: bool,
+
+    /// Pretty-print the JSON output.
+    #[arg(long)]
+    pub pretty: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +393,74 @@ mod tests {
         assert_eq!(args.concurrency, None);
         assert_eq!(args.max_segment_chars, None);
         assert_eq!(args.max_attempts, None);
+    }
+
+    #[test]
+    fn parses_assemble_arguments_and_defaults() {
+        let cli = Cli::parse_from([
+            "sonovia",
+            "assemble",
+            "--input",
+            "book.epub",
+            "--store",
+            "library.db",
+            "--output",
+            "audio",
+            "--tolerance-ms",
+            "1500",
+            "--pretty",
+        ]);
+        let Command::Assemble(args) = cli.command else {
+            panic!("expected assemble command");
+        };
+        assert_eq!(args.input, PathBuf::from("book.epub"));
+        assert_eq!(args.store, PathBuf::from("library.db"));
+        assert_eq!(args.output, PathBuf::from("audio"));
+        assert_eq!(args.tolerance_ms, 1_500);
+        assert!(args.pretty);
+
+        let cli = Cli::parse_from(["sonovia", "assemble", "--input", "book.pdf"]);
+        let Command::Assemble(args) = cli.command else {
+            panic!("expected assemble command");
+        };
+        assert_eq!(args.store, PathBuf::from("sonovia.db"));
+        assert_eq!(args.output, PathBuf::from("audiobook"));
+        assert_eq!(args.tolerance_ms, 1_000);
+    }
+
+    #[test]
+    fn parses_progress_arguments() {
+        let cli = Cli::parse_from([
+            "sonovia",
+            "progress",
+            "--input",
+            "book.epub",
+            "--chapter",
+            "2",
+            "--fragment",
+            "4",
+            "--offset-ms",
+            "900",
+        ]);
+        let Command::Progress(args) = cli.command else {
+            panic!("expected progress command");
+        };
+        assert_eq!(args.chapter, 2);
+        assert_eq!(args.fragment, Some(4));
+        assert_eq!(args.offset_ms, Some(900));
+
+        let cli = Cli::parse_from([
+            "sonovia",
+            "progress",
+            "--input",
+            "book.epub",
+            "--chapter",
+            "2",
+            "--clear",
+        ]);
+        let Command::Progress(args) = cli.command else {
+            panic!("expected progress command");
+        };
+        assert!(args.clear);
     }
 }
