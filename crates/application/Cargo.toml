@@ -1,0 +1,23 @@
+[package]
+name = "sonovia-application"
+description = "Synthesis use case that composes text processing and a TTS engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sonovia-domain.workspace = true
+sonovia-text.workspace = true
+serde.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

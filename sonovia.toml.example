@@ -1,0 +1,27 @@
+# Copy to sonovia.toml and edit. sonovia.toml is ignored by git.
+# Precedence: CLI flags > environment > this file > built-in defaults.
+
+[tts]
+voice_es = "es-MX-DaliaNeural"
+voice_en = "en-US-AvaMultilingualNeural"
+
+# Accepted values:
+#   mp3-24k-48k | mp3-24k-96k | mp3-48k-96k | mp3-48k-192k
+format = "mp3-24k-96k"
+
+rate = "+0%"
+pitch = "+0Hz"
+volume = "+0%"
+boundary = "sentence" # sentence | word
+
+connect_timeout_ms = 10000
+receive_timeout_ms = 60000
+request_timeout_ms = 120000
+retries = 2
+retry_delay_ms = 500
+
+[text]
+profile = "book" # book | technical
+language = "auto" # auto | es | en
+english_ratio_threshold = 0.5
+max_text_chars = 200000

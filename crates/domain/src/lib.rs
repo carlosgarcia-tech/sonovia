@@ -1,0 +1,27 @@
+//! Pure domain contracts for Sonovia's text-to-speech pipeline.
+//!
+//! This crate deliberately has no network, filesystem or process dependencies.
+//! Concrete engines (Edge TTS today, local engines later) implement
+//! [`TtsEngine`] outside this crate, so the rest of the application only knows
+//! the contract.
+//!
+//! ```
+//! use sonovia_domain::{AudioFormat, TtsOptions, VoiceId};
+//!
+//! let voice = VoiceId::new("es-MX-DaliaNeural")?;
+//! let options = TtsOptions::new(voice);
+//! assert_eq!(options.format, AudioFormat::Mp3Balanced);
+//! # Ok::<(), sonovia_domain::TtsError>(())
+//! ```
+
+mod audio;
+mod engine;
+mod error;
+mod language;
+mod text;
+
+pub use audio::{AudioFormat, AudioOutput, BoundaryEvent, BoundaryKind};
+pub use engine::{TtsEngine, TtsOptions, VoiceId};
+pub use error::{TtsError, TtsResult};
+pub use language::Language;
+pub use text::TextProfile;
