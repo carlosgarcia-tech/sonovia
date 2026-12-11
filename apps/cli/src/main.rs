@@ -9,10 +9,17 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Parser;
-use sonovia_cli::cli::{Cli, Command, ExtractArgs, InspectArgs, TtsArgs};
+use sonovia_application::{
+    extract_document_chapter, inspect_document, render_chapter, RenderConfig, RenderError,
+    SpeechSynthesizer,
+};
+use sonovia_cli::cli::{Cli, Command, ExtractArgs, InspectArgs, RenderArgs, TtsArgs};
 use sonovia_cli::config::{self, TtsJob, TtsSettings};
 use sonovia_cli::{documents, exit, runner};
-use sonovia_domain::{DocumentError, TtsEngine, TtsError, TtsResult};
+use sonovia_domain::{
+    AudiobookStore, BookRecord, ChapterRecord, DocumentError, TtsEngine, TtsError, TtsResult,
+};
+use sonovia_persistence::SqliteStore;
 use sonovia_tts::{EdgeTtsEngine, RetryingEngine};
 
 #[tokio::main]
@@ -23,11 +30,12 @@ async fn main() -> ExitCode {
         Command::Tts(args) => run_tts(*args).await,
         Command::Inspect(args) => run_inspect(args),
         Command::Extract(args) => run_extract(args),
+        Command::Render(args) => run_render(*args).await,
     }
 }
 
 async fn run_tts(args: TtsArgs) -> ExitCode {
-    let config_path = match config::discover_config(args.config.clone()) {
+    let config_path = match config::discover_config(args.synthesis.config.clone()) {
         Ok(path) => path,
         Err(error) => return fail(&error),
     };
@@ -90,6 +98,110 @@ fn run_extract(args: ExtractArgs) -> ExitCode {
     }
 }
 
+async fn run_render(args: RenderArgs) -> ExitCode {
+    let config_path = match config::discover_config(args.synthesis.config.clone()) {
+        Ok(path) => path,
+        Err(error) => return fail(&error),
+    };
+    let settings = match config::resolve(args.synthesis.overrides(), config_path) {
+        Ok(settings) => settings,
+        Err(error) => return fail(&error),
+    };
+    let defaults = RenderConfig::default();
+    let render_config = RenderConfig {
+        concurrency: args.concurrency.unwrap_or(defaults.concurrency),
+        max_segment_chars: args.max_segment_chars.unwrap_or(defaults.max_segment_chars),
+        max_attempts: args.max_attempts.unwrap_or(defaults.max_attempts),
+    };
+    // Validate before reading the book or creating the database: an invalid
+    // flag must not leave artifacts behind.
+    if let Err(error) = render_config.validate() {
+        return fail(&error);
+    }
+    let engine = match build_engine(&settings) {
+        Ok(engine) => engine,
+        Err(error) => return fail(&error),
+    };
+
+    let outline = match inspect_document(&args.input) {
+        Ok(outline) => outline,
+        Err(error) => return fail_document(&error),
+    };
+    let content = match extract_document_chapter(&args.input, args.chapter) {
+        Ok(content) => content,
+        Err(error) => return fail_document(&error),
+    };
+    let source_path = match std::fs::canonicalize(&args.input) {
+        Ok(path) => path,
+        Err(error) => return fail_document(&DocumentError::Io(error)),
+    };
+
+    let book = BookRecord {
+        path: source_path.to_string_lossy().into_owned(),
+        format: outline.format,
+        title: outline.metadata.title,
+        authors: outline.metadata.authors,
+        language: outline.metadata.language,
+        publisher: outline.metadata.publisher,
+    };
+    let summary = content.chapter;
+    let chapter = ChapterRecord {
+        index: summary.index,
+        parser_id: summary.id,
+        title: summary.title,
+        level: summary.level,
+        text: content.text,
+    };
+
+    let store: Arc<dyn AudiobookStore> = match SqliteStore::open(&args.store) {
+        Ok(store) => Arc::new(store),
+        Err(error) => return fail_render(&RenderError::Store(error)),
+    };
+    let book_id = match store.upsert_book(&book) {
+        Ok(book_id) => book_id,
+        Err(error) => return fail_render(&RenderError::Store(error)),
+    };
+    let chapter_id = match store.upsert_chapter(book_id, &chapter) {
+        Ok(chapter_id) => chapter_id,
+        Err(error) => return fail_render(&RenderError::Store(error)),
+    };
+
+    let synthesizer = match SpeechSynthesizer::new(engine, settings.synthesis_config()) {
+        Ok(synthesizer) => Arc::new(synthesizer),
+        Err(error) => return fail(&error),
+    };
+
+    let report = match render_chapter(
+        store,
+        synthesizer,
+        chapter_id,
+        &chapter.text,
+        &render_config,
+    )
+    .await
+    {
+        Ok(report) => report,
+        Err(error) => return fail_render(&error),
+    };
+
+    let output = documents::RenderOutput::new(&book, &chapter, &report, &args.store);
+    let json = match output.to_json(false) {
+        Ok(json) => json,
+        Err(error) => return fail_document(&error),
+    };
+    tracing::info!(
+        fragments = report.fragments,
+        newly_validated = report.newly_validated,
+        failed = report.failed,
+        "chapter rendered"
+    );
+
+    match write_all(None, &json) {
+        Ok(()) => ExitCode::from(exit::OK),
+        Err(error) => fail_document(&DocumentError::Io(error)),
+    }
+}
+
 fn build_engine(settings: &TtsSettings) -> TtsResult<Arc<dyn TtsEngine>> {
     let edge = EdgeTtsEngine::new(settings.edge_config())?;
     let retrying = RetryingEngine::new(edge, settings.retry_config())?;
@@ -115,6 +227,11 @@ fn fail(error: &TtsError) -> ExitCode {
 fn fail_document(error: &DocumentError) -> ExitCode {
     eprintln!("error [{}]: {error}", error.code());
     ExitCode::from(exit::code_for_document(error))
+}
+
+fn fail_render(error: &RenderError) -> ExitCode {
+    eprintln!("error [{}]: {error}", error.code());
+    ExitCode::from(exit::code_for_render(error))
 }
 
 fn init_tracing() {

@@ -3,6 +3,7 @@
 //! Codes are part of the CLI contract, so they live in one place and are
 //! mapped from typed errors instead of being chosen ad hoc.
 
+use sonovia_application::RenderError;
 use sonovia_domain::{DocumentError, TtsError};
 
 /// Success.
@@ -21,6 +22,8 @@ pub const SYNTHESIS: u8 = 6;
 pub const IO: u8 = 7;
 /// The book could not be imported, parsed or selected.
 pub const DOCUMENT: u8 = 8;
+/// The persistent store could not be read or written.
+pub const STORE: u8 = 9;
 
 /// Maps a document import error to its documented exit code.
 pub fn code_for_document(error: &DocumentError) -> u8 {
@@ -31,6 +34,16 @@ pub fn code_for_document(error: &DocumentError) -> u8 {
         | DocumentError::Parse(_)
         | DocumentError::Empty
         | DocumentError::ChapterNotFound { .. } => DOCUMENT,
+    }
+}
+
+/// Maps a render error to its documented exit code.
+pub fn code_for_render(error: &RenderError) -> u8 {
+    match error {
+        RenderError::EmptyChapter => EMPTY_TEXT,
+        RenderError::Tts(error) => code_for(error),
+        RenderError::Store(_) => STORE,
+        RenderError::Worker(_) => SYNTHESIS,
     }
 }
 
@@ -93,5 +106,19 @@ mod tests {
             code_for_document(&DocumentError::Io(std::io::Error::other("x"))),
             7
         );
+    }
+
+    #[test]
+    fn matches_the_render_exit_table() {
+        assert_eq!(code_for_render(&RenderError::EmptyChapter), 4);
+        assert_eq!(code_for_render(&RenderError::Tts(TtsError::EmptyText)), 4);
+        assert_eq!(
+            code_for_render(&RenderError::Store(sonovia_domain::StoreError::NotFound {
+                entity: "fragment",
+                id: 1,
+            })),
+            9
+        );
+        assert_eq!(code_for_render(&RenderError::Worker("x".to_owned())), 6);
     }
 }
