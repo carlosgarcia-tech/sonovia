@@ -1740,7 +1740,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-application"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -1758,7 +1758,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "clap",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-document"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pdf-extract",
  "quick-xml",
@@ -1791,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "thiserror",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-persistence"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rusqlite",
  "serde_json",
@@ -1809,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-test-support"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "lopdf",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-text"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "regex",
  "sonovia-domain",
@@ -1829,7 +1829,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-tts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "edge-tts-rust",
