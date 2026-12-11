@@ -5,6 +5,7 @@ members = [
     "crates/text_processor",
     "crates/document_parser",
     "crates/persistence",
+    "crates/audio",
     "crates/test_support",
     "crates/tts_engine",
     "crates/application",
@@ -12,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"
@@ -45,6 +46,7 @@ sonovia-text = { path = "crates/text_processor" }
 sonovia-document = { path = "crates/document_parser" }
 sonovia-tts = { path = "crates/tts_engine" }
 sonovia-application = { path = "crates/application" }
+sonovia-audio = { path = "crates/audio" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
