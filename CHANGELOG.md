@@ -2,6 +2,33 @@
 
 Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- Contratos de ensamblado en `sonovia-domain`: `AudioFragment`,
+  `AssembledAudio`, `AudioAssembler` y `AudioError` con códigos `E_AUDIO_*`.
+- Contratos de lectura y reproducción: `LibraryStore` (`ChapterMeta`) y
+  `PlaybackStore` (`PlaybackPosition`).
+- Crate `sonovia-audio`: adaptador `FfmpegAudio` que invoca `ffmpeg` y `ffprobe`
+  como procesos externos, sin shell, con directorio temporal, lista `concat`,
+  `-c copy` y medición real de duración.
+- Caso de uso `assemble_book`: un MP3 independiente por capítulo y
+  `manifest.json` (`schema_version: 1`) con duraciones esperada y medida,
+  diferencia, tolerancia y capítulos omitidos.
+- Capítulos con fragmentos pendientes o fallidos se omiten y se reportan en el
+  manifiesto sin abortar el resto.
+- Esquema SQLite v2 con `playback_positions`; migración automática desde v1 sin
+  perder filas.
+- CLI `sonovia assemble` y `sonovia progress` (mostrar, guardar y borrar la
+  marca de reanudación), con salida JSON versionada.
+- Códigos de salida `10` (audio) y `11` (ensamblado o libro no renderizado).
+- `FakeAudioAssembler` en `sonovia-test-support` y pruebas de integración del
+  ensamblado, la migración y las posiciones.
+- Prueba de integración real con FFmpeg, marcada como `ignored` para no exigirla
+  en cada `cargo test`.
+- ADR `0004-audio-assembly.md`.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

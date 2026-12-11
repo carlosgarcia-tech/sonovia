@@ -34,17 +34,22 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
   (`cargo bench -p sonovia-persistence --bench persistence`).
 - CLI `sonovia render` con salida JSON versionada.
 
-## Etapa 4 — Ensamblado y reproducción
+## Etapa 4 — Ensamblado y marcas de posición (completada)
 
-- Unión de fragmentos MP3 con FFmpeg.
-- Capítulos como archivos independientes y manifiesto.
-- Reproducción local y marcas de posición.
-- Verificación de duración y fronteras.
+- Unión de fragmentos MP3 con FFmpeg externo (`-c copy`).
+- Capítulos como archivos independientes y `manifest.json` versionado.
+- Verificación de duración (esperada frente a medida) con tolerancia
+  configurable.
+- Capítulos incompletos omitidos y reportados sin abortar el resto.
+- Marcas de posición por capítulo en SQLite (esquema v2).
+- CLI `sonovia assemble` y `sonovia progress`.
+- La reproducción en sí queda para la Etapa 5.
 
-## Etapa 5 — Interfaz
+## Etapa 5 — Interfaz y reproducción
 
 - App de escritorio con Tauri.
-- Importar, listar capítulos, generar y reproducir.
+- Importar, listar capítulos, generar, reproducir y reanudar.
+- Reproductor de audio que lea las marcas de posición persistidas.
 - Progreso, errores y reanudación visibles.
 
 ## Fuera de alcance por ahora
