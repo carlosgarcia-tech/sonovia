@@ -15,12 +15,18 @@
 //! ```
 
 mod audio;
+mod document;
+mod document_error;
 mod engine;
 mod error;
 mod language;
 mod text;
 
 pub use audio::{AudioFormat, AudioOutput, BoundaryEvent, BoundaryKind};
+pub use document::{
+    ChapterContent, ChapterSummary, DocumentFormat, DocumentMetadata, DocumentOutline,
+};
+pub use document_error::{DocumentError, DocumentResult};
 pub use engine::{TtsEngine, TtsOptions, VoiceId};
 pub use error::{TtsError, TtsResult};
 pub use language::Language;
