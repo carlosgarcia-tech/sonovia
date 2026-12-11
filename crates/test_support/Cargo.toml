@@ -1,0 +1,17 @@
+[package]
+name = "sonovia-test-support"
+description = "Test-only EPUB and PDF fixture builders for Sonovia"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lopdf.workspace = true
+zip.workspace = true

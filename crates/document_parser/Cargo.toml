@@ -1,0 +1,22 @@
+[package]
+name = "sonovia-document"
+description = "EPUB and PDF import with chapter detection for Sonovia"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sonovia-domain.workspace = true
+pdf-extract.workspace = true
+quick-xml = { workspace = true, features = ["escape-html"] }
+rbook.workspace = true
+
+[dev-dependencies]
+sonovia-test-support = { path = "../test_support" }
+tempfile.workspace = true
