@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = ["crates/domain"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+authors = ["Carlos G"]
+repository = "https://github.com/carlosgarcia-tech/sonovia"
+
+[workspace.dependencies]
+async-trait = "0.1"
+clap = { version = "4", features = ["derive"] }
+edge-tts-rust = "0.1.7"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util", "io-std", "fs", "sync"] }
+toml = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-normalization = "0.1"
+
+sonovia-domain = { path = "crates/domain" }
+sonovia-text = { path = "crates/text_processor" }
+sonovia-tts = { path = "crates/tts_engine" }
+sonovia-application = { path = "crates/application" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,12 @@
+.agents/
+.claude/
+.codex/
+.opencode/
+
+/target
+**/*.rs.bk
+*.pdb
+.DS_Store
+
+.env
+sonovia.toml
