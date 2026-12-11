@@ -23,10 +23,50 @@ reproducción ni interfaz gráfica. Consulta `docs/ROADMAP.md`.
 
 ```bash
 cargo build --workspace
-cargo test --workspace
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+./scripts/check.sh
 ```
+
+`scripts/check.sh` es la compuerta de calidad y ejecuta, en orden:
+
+```bash
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --all-features
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+```
+
+Rust no usa ESLint: el compilador verifica sintaxis y tipos, **Clippy** es el
+linter y **rustfmt** el formateador. La misma compuerta corre en GitHub Actions
+(`.github/workflows/quality.yml`) en cada push a `main` y en cada Pull Request.
+
+### Si el editor marca errores que el compilador no ve
+
+Un mensaje como:
+
+```text
+proc macro server error: cannot find proc-macro server in sysroot `/usr`
+```
+
+no es un error del código. Significa que `rust-analyzer` está usando el Rust del
+sistema (`/usr`) sin el servidor de macros procedurales. `cargo check` y
+`./scripts/check.sh` siguen siendo la fuente de verdad.
+
+La solución recomendada es usar `rustup`, que instala el componente de
+`rust-analyzer` junto con el toolchain del proyecto:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+rustup component add rustfmt clippy rust-analyzer
+```
+
+Después, recarga VS Code y comprueba que el sysroot ya no es `/usr`:
+
+```bash
+rustc --print sysroot
+```
+
+El proyecto incluye `.vscode/settings.json` para que el editor use Clippy con
+`-D warnings` como diagnóstico, en lugar de limitarse a su análisis interno.
 
 ## Uso rápido
 
