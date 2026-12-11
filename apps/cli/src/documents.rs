@@ -168,14 +168,7 @@ impl RenderOutput {
     ///
     /// Returns [`DocumentError::Io`] if serialization fails.
     pub fn to_json(&self, pretty: bool) -> DocumentResult<Vec<u8>> {
-        let mut json = if pretty {
-            serde_json::to_vec_pretty(self)
-        } else {
-            serde_json::to_vec(self)
-        }
-        .map_err(|error| DocumentError::Io(std::io::Error::other(error)))?;
-        json.push(b'\n');
-        Ok(json)
+        crate::json::to_bytes(self, pretty).map_err(DocumentError::Io)
     }
 }
 

@@ -14,16 +14,20 @@
 //! # Ok::<(), sonovia_domain::TtsError>(())
 //! ```
 
+mod assembly;
 mod audio;
 mod document;
 mod document_error;
 mod engine;
 mod error;
 mod language;
+mod library;
+mod playback;
 mod store;
 mod store_error;
 mod text;
 
+pub use assembly::{AssembledAudio, AudioAssembler, AudioError, AudioFragment, AudioResult};
 pub use audio::{AudioFormat, AudioOutput, BoundaryEvent, BoundaryKind};
 pub use document::{
     ChapterContent, ChapterSummary, DocumentFormat, DocumentMetadata, DocumentOutline,
@@ -32,6 +36,8 @@ pub use document_error::{DocumentError, DocumentResult};
 pub use engine::{TtsEngine, TtsOptions, VoiceId};
 pub use error::{TtsError, TtsResult};
 pub use language::Language;
+pub use library::{ChapterMeta, LibraryStore};
+pub use playback::{PlaybackPosition, PlaybackStore};
 pub use store::{
     AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, FragmentId, FragmentRecord,
     FragmentState,

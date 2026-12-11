@@ -17,13 +17,15 @@ apps/cli
  │    └── sonovia-domain
  ├── sonovia-tts
  │    └── sonovia-domain
- └── sonovia-persistence
+ ├── sonovia-persistence
+ │    └── sonovia-domain
+ └── sonovia-audio
       └── sonovia-domain
 ```
 
 `sonovia-test-support` solo existe como dependencia de desarrollo: construye
-fixtures EPUB/PDF y un motor TTS falso en código, y nunca se enlaza en binarios
-de producción.
+fixtures EPUB/PDF, un motor TTS falso y un ensamblador falso en código, y nunca
+se enlaza en binarios de producción.
 
 Reglas que se cumplen:
 
@@ -34,6 +36,7 @@ Reglas que se cumplen:
   `lopdf` y `quick-xml`.
 - `sonovia-tts` es el **único** crate que conoce `edge-tts-rust`.
 - `sonovia-persistence` es el **único** crate que conoce SQL y `rusqlite`.
+- `sonovia-audio` es el **único** crate que conoce FFmpeg y `ffprobe`.
 - `sonovia-application` orquesta texto, documentos, un `TtsEngine` inyectado y
   un `AudiobookStore` inyectado.
 - `apps/cli` compone todo; no contiene reglas de negocio.
@@ -58,6 +61,9 @@ Contratos puros:
 - Persistencia: `AudiobookStore`, identificadores opacos (`BookId`,
   `ChapterId`, `FragmentId`), `FragmentState`, registros y `StoreError` con
   códigos estables (`E_STORE_*`).
+- Lectura y reproducción: `LibraryStore` (`ChapterMeta`), `PlaybackStore`
+  (`PlaybackPosition`) y `AudioAssembler` (`AudioFragment`, `AssembledAudio`).
+- `AudioError` con códigos estables (`E_AUDIO_*`).
 
 ### `sonovia-text`
 
@@ -112,6 +118,19 @@ Contratos puros:
 - `reset_interrupted` devuelve a `pending` lo que quedó `synthesizing` tras un
   corte.
 - Guarda el audio y la duración del fragmento validado para reanudar sin red.
+- Esquema v2 añade `playback_positions` (una marca por capítulo); las bases v1
+  se migran al abrirse sin perder filas.
+- `LibraryStore` expone búsqueda por ruta y capítulos sin cargar su texto.
+
+### `sonovia-audio`
+
+- `FfmpegAudio`: invoca `ffmpeg` y `ffprobe` como procesos externos, sin shell,
+  con argumentos en vector y `stdin` cerrado.
+- Escribe los fragmentos en un directorio temporal, genera la lista `concat` y
+  une con `-c copy`; después mide el archivo con `ffprobe`.
+- `SONOVIA_FFMPEG` y `SONOVIA_FFPROBE` permiten usar otros binarios.
+- Errores tipados: herramienta ausente, proceso fallido, sonda inválida,
+  fragmento vacío y E/S.
 
 ### `sonovia-application`
 
@@ -127,6 +146,10 @@ Contratos puros:
   `RenderConfig::concurrency`. Un fallo de un fragmento se registra y no aborta
   el resto; los intentos se controlan entre ejecuciones.
 - `RenderReport`: total, ya validados, nuevos y fallidos.
+- `assemble_book`: recorre los capítulos, salta los incompletos y escribe un MP3
+  por capítulo más `manifest.json`. Compara la duración esperada con la medida.
+- `AssemblyManifest` (`schema_version: 1`) con libro, capítulos, omitidos y
+  tolerancia.
 
 ### `apps/cli`
 
@@ -138,6 +161,10 @@ Contratos puros:
   canalizarse a `sonovia tts`.
 - `sonovia render`: importa el capítulo, lo persiste en SQLite y sintetiza sus
   fragmentos con reanudación; salida JSON versionada (`schema_version: 1`).
+- `sonovia assemble`: ensambla los capítulos validados con FFmpeg, escribe un MP3
+  por capítulo y `manifest.json`.
+- `sonovia progress`: consulta, guarda o borra la marca de reanudación de un
+  capítulo; salida JSON versionada.
 - Configuración con precedencia explícita, compartida entre `tts` y `render`.
 - Códigos de salida estables.
 - Logs siempre a **stderr**; el audio, el JSON y el texto nunca se mezclan en
@@ -172,7 +199,7 @@ texto crudo
 
 Esta etapa hace **una** llamada al motor por ejecución de `tts`. Para libros,
 `render` segmenta el capítulo, persiste cada fragmento y lo sintetiza con
-concurrencia acotada; el ensamblado final pertenece a la Etapa 4.
+concurrencia acotada; `assemble` une después los fragmentos validados.
 
 ## Flujo de render con reanudación
 
@@ -193,6 +220,26 @@ libro
 Si el proceso muere, los fragmentos `synthesizing` vuelven a `pending` en la
 siguiente ejecución. Los `validated` se conservan con su audio y nunca vuelven
 al motor.
+
+## Flujo de ensamblado
+
+```
+libro + store
+  → book_id(ruta) y chapters()
+  → por capítulo:
+       fragments() + audio()
+       ├── incompleto → skipped(reason)
+       └── validado   → AudioAssembler.assemble()
+                         → ffmpeg concat -c copy
+                         → ffprobe (duración medida)
+                         → ManifestChapter
+  → manifest.json (schema_version: 1)
+```
+
+La duración esperada es la suma de los fragmentos cuando todas se conocen; la
+medida viene del archivo producido. La diferencia se compara con
+`--tolerance-ms`. Un capítulo omitido no detiene a los demás y queda visible en
+el manifiesto.
 
 ## Configuración
 
@@ -232,10 +279,8 @@ stderr junto al mensaje.
 - La detección de capítulos no usa heurísticas de tamaño de fuente ni análisis
   de diseño: EPUB depende de su índice y PDF de sus marcadores, con respaldo de
   página/sección.
-- Aún no hay ensamblado FFmpeg, reproducción ni GUI. La importación tampoco
-  convierte el libro completo: se extrae y renderiza el capítulo que el usuario
-  pida.
-- `render` persiste el audio por fragmento, pero todavía no une los fragmentos
-  en un MP3 de capítulo.
+- Aún no hay reproducción integrada ni GUI. La importación tampoco convierte el
+  libro completo: se extrae, renderiza y ensambla lo que el usuario pida.
+- `assemble` escribe un MP3 por capítulo, no un archivo único para todo el libro.
 - La base de datos guarda fragmentos de un capítulo a la vez; no hay una cola
   global de capítulos.

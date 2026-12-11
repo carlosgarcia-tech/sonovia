@@ -6,21 +6,22 @@ probado.
 
 ## Estado actual
 
-Etapas 1 (módulo TTS), 2 (importación de libros) y 3 (persistencia y
-reanudación) están implementadas. Incluye:
+Etapas 1 (módulo TTS), 2 (importación de libros), 3 (persistencia y
+reanudación) y 4 (ensamblado y marcas de posición) están implementadas. Incluye:
 
 - Contratos puros (`sonovia-domain`).
 - Procesamiento de texto para libros y contenido técnico (`sonovia-text`).
 - Lectura de EPUB y PDF con detección de capítulos (`sonovia-document`).
 - Adaptador Edge TTS con timeouts y reintentos (`sonovia-tts`).
-- Casos de uso de síntesis, importación y render por capítulo
+- Casos de uso de síntesis, importación, render y ensamblado
   (`sonovia-application`).
 - Persistencia SQLite con reanudación por fragmento (`sonovia-persistence`).
-- CLI `sonovia tts`, `sonovia inspect`, `sonovia extract` y `sonovia render`
-  (`apps/cli`).
+- Ensamblado MP3 con FFmpeg y manifiesto versionado (`sonovia-audio`).
+- CLI `sonovia tts`, `sonovia inspect`, `sonovia extract`, `sonovia render`,
+  `sonovia assemble` y `sonovia progress` (`apps/cli`).
 
-Todavía no incluye ensamblado con FFmpeg, reproducción ni interfaz gráfica.
-Consulta `docs/ROADMAP.md`.
+Todavía no incluye reproducción integrada ni interfaz gráfica. Consulta
+`docs/ROADMAP.md`.
 
 ## Construir y probar
 
@@ -141,6 +142,43 @@ La base de datos es un archivo SQLite normal (WAL) que puedes inspeccionar con
 cualquier cliente; el esquema lleva `user_version`. Un build más antiguo se
 niega a abrir una base con esquema más nuevo.
 
+### Ensamblar capítulos con FFmpeg
+
+```bash
+# Une los fragmentos validados en capítulos independientes + manifest.json
+cargo run -p sonovia-cli -- assemble \
+  --input libro.epub \
+  --store library.db \
+  --output audiolibro
+```
+
+`assemble` recorre los capítulos renderizados del libro y escribe un MP3 por
+capítulo (`chapter-0001.mp3`, ...) más `manifest.json` con `schema_version: 1`.
+Requiere `ffmpeg` y `ffprobe` en `PATH`; puedes apuntar a otros binarios con
+`SONOVIA_FFMPEG` y `SONOVIA_FFPROBE`.
+
+- Solo se ensamblan capítulos con todos sus fragmentos `validated`. Los demás
+  aparecen en `skipped` con el motivo, sin abortar el resto.
+- Cada capítulo incluye la duración esperada (suma de fragmentos), la medida con
+  `ffprobe`, la diferencia y si cae dentro de `--tolerance-ms` (1000 ms por
+  defecto).
+- El código de salida `10` indica un fallo de FFmpeg y `11` que el libro no está
+  renderizado o no tiene capítulos ensamblables.
+
+### Marcas de posición
+
+```bash
+# Guardar, consultar y borrar el punto de reanudación de un capítulo
+cargo run -p sonovia-cli -- progress --input libro.epub --store library.db \
+  --chapter 1 --fragment 4 --offset-ms 1200
+cargo run -p sonovia-cli -- progress --input libro.epub --store library.db --chapter 1
+cargo run -p sonovia-cli -- progress --input libro.epub --store library.db \
+  --chapter 1 --clear
+```
+
+La posición se guarda en SQLite y la GUI de la Etapa 5 la usará para reanudar la
+reproducción. La salida es JSON (`schema_version: 1`).
+
 ## Configuración
 
 Precedencia: flags de CLI > variables de entorno `SONOVIA_*` > `sonovia.toml` >
@@ -161,6 +199,8 @@ detrás de un trait para poder añadir Piper o Kokoro más adelante.
 - `docs/decisions/0002-document-parsing.md`: librerías EPUB/PDF y modelo de
   capítulos.
 - `docs/decisions/0003-persistence.md`: SQLite, reanudación y concurrencia.
+- `docs/decisions/0004-audio-assembly.md`: FFmpeg externo, manifiesto y
+  posiciones.
 
 ## Licencia
 

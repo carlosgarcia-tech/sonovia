@@ -5,6 +5,8 @@
 //! fragments through that contract, so swapping the storage engine later does
 //! not touch business code.
 
+mod library;
+mod playback;
 mod row;
 mod schema;
 mod store;

@@ -9,7 +9,9 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
+mod audio;
 mod engine;
+pub use audio::{AssemblyCall, FakeAudioAssembler};
 pub use engine::{FakeTtsEngine, RecordedCall};
 
 use lopdf::content::{Content, Operation};

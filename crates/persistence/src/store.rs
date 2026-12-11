@@ -45,7 +45,7 @@ impl SqliteStore {
         })
     }
 
-    fn connection(&self) -> StoreResult<MutexGuard<'_, Connection>> {
+    pub(crate) fn connection(&self) -> StoreResult<MutexGuard<'_, Connection>> {
         self.connection.lock().map_err(|_| StoreError::Storage {
             context: "lock store",
             reason: "mutex was poisoned by a previous panic".to_owned(),

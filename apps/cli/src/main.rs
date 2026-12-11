@@ -10,14 +10,19 @@ use std::sync::Arc;
 
 use clap::Parser;
 use sonovia_application::{
-    extract_document_chapter, inspect_document, render_chapter, RenderConfig, RenderError,
-    SpeechSynthesizer,
+    assemble_book, extract_document_chapter, inspect_document, render_chapter, AssemblyError,
+    AssemblyJob, RenderConfig, RenderError, SpeechSynthesizer,
 };
-use sonovia_cli::cli::{Cli, Command, ExtractArgs, InspectArgs, RenderArgs, TtsArgs};
+use sonovia_audio::FfmpegAudio;
+use sonovia_cli::cli::{
+    AssembleArgs, Cli, Command, ExtractArgs, InspectArgs, ProgressArgs, RenderArgs, TtsArgs,
+};
 use sonovia_cli::config::{self, TtsJob, TtsSettings};
-use sonovia_cli::{documents, exit, runner};
+use sonovia_cli::progress::{ProgressAction, ProgressError, ProgressOutput};
+use sonovia_cli::{documents, exit, json, runner};
 use sonovia_domain::{
-    AudiobookStore, BookRecord, ChapterRecord, DocumentError, TtsEngine, TtsError, TtsResult,
+    AudiobookStore, BookRecord, ChapterRecord, DocumentError, LibraryStore, PlaybackPosition,
+    PlaybackStore, TtsEngine, TtsError, TtsResult,
 };
 use sonovia_persistence::SqliteStore;
 use sonovia_tts::{EdgeTtsEngine, RetryingEngine};
@@ -31,6 +36,8 @@ async fn main() -> ExitCode {
         Command::Inspect(args) => run_inspect(args),
         Command::Extract(args) => run_extract(args),
         Command::Render(args) => run_render(*args).await,
+        Command::Assemble(args) => run_assemble(*args).await,
+        Command::Progress(args) => run_progress(*args),
     }
 }
 
@@ -131,13 +138,13 @@ async fn run_render(args: RenderArgs) -> ExitCode {
         Ok(content) => content,
         Err(error) => return fail_document(&error),
     };
-    let source_path = match std::fs::canonicalize(&args.input) {
+    let source_path = match canonical_input(&args.input) {
         Ok(path) => path,
-        Err(error) => return fail_document(&DocumentError::Io(error)),
+        Err(error) => return fail_document(&error),
     };
 
     let book = BookRecord {
-        path: source_path.to_string_lossy().into_owned(),
+        path: source_path,
         format: outline.format,
         title: outline.metadata.title,
         authors: outline.metadata.authors,
@@ -208,6 +215,118 @@ fn build_engine(settings: &TtsSettings) -> TtsResult<Arc<dyn TtsEngine>> {
     Ok(Arc::new(retrying))
 }
 
+async fn run_assemble(args: AssembleArgs) -> ExitCode {
+    let book_path = match canonical_input(&args.input) {
+        Ok(path) => path,
+        Err(error) => return fail_document(&error),
+    };
+    let store = match SqliteStore::open(&args.store) {
+        Ok(store) => store,
+        Err(error) => return fail_assembly(&AssemblyError::Store(error)),
+    };
+    let assembler = FfmpegAudio::from_env();
+    let job = AssemblyJob {
+        library: &store,
+        store: &store,
+        assembler: &assembler,
+        book_path: &book_path,
+        output_dir: &args.output,
+        tolerance_ms: args.tolerance_ms,
+    };
+    let manifest = match assemble_book(job).await {
+        Ok(manifest) => manifest,
+        Err(error) => return fail_assembly(&error),
+    };
+    tracing::info!(
+        assembled = manifest.chapters.len(),
+        skipped = manifest.skipped.len(),
+        output = %args.output.display(),
+        "book assembled"
+    );
+
+    let json = match json::to_bytes(&manifest, args.pretty) {
+        Ok(json) => json,
+        Err(error) => return fail_document(&DocumentError::Io(error)),
+    };
+    match write_all(None, &json) {
+        Ok(()) => ExitCode::from(exit::OK),
+        Err(error) => fail_document(&DocumentError::Io(error)),
+    }
+}
+
+fn run_progress(args: ProgressArgs) -> ExitCode {
+    let book_path = match canonical_input(&args.input) {
+        Ok(path) => path,
+        Err(error) => return fail_document(&error),
+    };
+    let store = match SqliteStore::open(&args.store) {
+        Ok(store) => store,
+        Err(error) => return fail_progress(&ProgressError::Store(error)),
+    };
+    let chapter = match resolve_chapter(&store, &book_path, args.chapter) {
+        Ok(chapter) => chapter,
+        Err(error) => return fail_progress(&error),
+    };
+    let (action, position) = match update_position(&store, &chapter, &args) {
+        Ok(result) => result,
+        Err(error) => return fail_progress(&error),
+    };
+
+    let output = ProgressOutput::new(action, &book_path, &chapter, position);
+    let json = match output.to_json(args.pretty) {
+        Ok(json) => json,
+        Err(error) => return fail_document(&DocumentError::Io(error)),
+    };
+    match write_all(None, &json) {
+        Ok(()) => ExitCode::from(exit::OK),
+        Err(error) => fail_document(&DocumentError::Io(error)),
+    }
+}
+
+fn resolve_chapter(
+    store: &SqliteStore,
+    book_path: &str,
+    index: usize,
+) -> Result<sonovia_domain::ChapterMeta, ProgressError> {
+    let book_id = store
+        .book_id(book_path)?
+        .ok_or_else(|| ProgressError::BookNotRendered {
+            path: book_path.to_owned(),
+        })?;
+    store
+        .chapter(book_id, index)?
+        .ok_or_else(|| ProgressError::ChapterNotFound {
+            book: book_path.to_owned(),
+            index,
+        })
+}
+
+fn update_position(
+    store: &SqliteStore,
+    chapter: &sonovia_domain::ChapterMeta,
+    args: &ProgressArgs,
+) -> Result<(ProgressAction, Option<PlaybackPosition>), ProgressError> {
+    if args.clear {
+        store.clear_position(chapter.id)?;
+        return Ok((ProgressAction::Clear, None));
+    }
+    if let Some(fragment_index) = args.fragment {
+        let position = PlaybackPosition {
+            fragment_index,
+            offset_ms: args.offset_ms.unwrap_or(0),
+        };
+        store.save_position(chapter.id, &position)?;
+        return Ok((ProgressAction::Set, Some(position)));
+    }
+    Ok((ProgressAction::Show, store.position(chapter.id)?))
+}
+
+fn canonical_input(input: &Path) -> Result<String, DocumentError> {
+    std::fs::canonicalize(input)
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(DocumentError::Io)
+}
+
 fn write_all(path: Option<&Path>, bytes: &[u8]) -> io::Result<()> {
     match path {
         Some(path) => std::fs::write(path, bytes),
@@ -232,6 +351,16 @@ fn fail_document(error: &DocumentError) -> ExitCode {
 fn fail_render(error: &RenderError) -> ExitCode {
     eprintln!("error [{}]: {error}", error.code());
     ExitCode::from(exit::code_for_render(error))
+}
+
+fn fail_assembly(error: &AssemblyError) -> ExitCode {
+    eprintln!("error [{}]: {error}", error.code());
+    ExitCode::from(exit::code_for_assembly(error))
+}
+
+fn fail_progress(error: &ProgressError) -> ExitCode {
+    eprintln!("error [{}]: {error}", error.code());
+    ExitCode::from(exit::code_for_progress(error))
 }
 
 fn init_tracing() {

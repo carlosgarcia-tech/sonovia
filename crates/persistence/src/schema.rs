@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use sonovia_domain::{StoreError, StoreResult};
 
 /// Schema version understood by this build.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS books (
@@ -55,7 +55,14 @@ CREATE TABLE IF NOT EXISTS fragments (
 CREATE INDEX IF NOT EXISTS idx_fragments_chapter_state
     ON fragments(chapter_id, state);
 
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS playback_positions (
+    chapter_id INTEGER PRIMARY KEY REFERENCES chapters(id) ON DELETE CASCADE,
+    fragment_index INTEGER NOT NULL,
+    offset_ms INTEGER NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+PRAGMA user_version = 2;
 "#;
 
 /// Opens (and creates when missing) a file-backed database.

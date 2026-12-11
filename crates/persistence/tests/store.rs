@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use sonovia_domain::{
     AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, FragmentId,
-    FragmentState, StoreError,
+    FragmentState, LibraryStore, PlaybackPosition, PlaybackStore, StoreError,
 };
 use sonovia_persistence::{SqliteStore, SCHEMA_VERSION};
 
@@ -297,7 +297,7 @@ fn rejects_a_newer_schema() {
     }
     let connection = rusqlite::Connection::open(&path).expect("raw connection");
     connection
-        .execute_batch("PRAGMA user_version = 2;")
+        .execute_batch("PRAGMA user_version = 3;")
         .expect("bump version");
     drop(connection);
 
@@ -308,8 +308,171 @@ fn rejects_a_newer_schema() {
     assert!(matches!(
         error,
         StoreError::IncompatibleSchema {
-            found: 2,
+            found: 3,
             expected: SCHEMA_VERSION
         }
     ));
+}
+
+#[test]
+fn persists_playback_positions_across_reopen() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("library.db");
+    let position = PlaybackPosition {
+        fragment_index: 7,
+        offset_ms: 1_250,
+    };
+
+    let chapter_id = {
+        let store = SqliteStore::open(&path).expect("open");
+        let (_, chapter_id) = seed(&store);
+        assert_eq!(store.position(chapter_id).expect("empty"), None);
+        store
+            .save_position(chapter_id, &position)
+            .expect("save position");
+        chapter_id
+    };
+
+    let store = SqliteStore::open(&path).expect("reopen");
+    assert_eq!(store.position(chapter_id).expect("stored"), Some(position));
+    store.clear_position(chapter_id).expect("clear");
+    assert_eq!(store.position(chapter_id).expect("cleared"), None);
+}
+
+#[test]
+fn rejects_a_position_for_an_unknown_chapter() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let error = store
+        .save_position(
+            ChapterId::new(404),
+            &PlaybackPosition {
+                fragment_index: 0,
+                offset_ms: 0,
+            },
+        )
+        .expect_err("unknown chapter");
+    assert!(matches!(
+        error,
+        StoreError::NotFound {
+            entity: "chapter",
+            id: 404
+        }
+    ));
+}
+
+#[test]
+fn lists_books_and_chapters_without_loading_text() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let (book_id, chapter_id) = seed(&store);
+
+    assert_eq!(
+        store.book_id("/tmp/libro.epub").expect("book lookup"),
+        Some(book_id)
+    );
+    assert_eq!(store.book_id("/tmp/other.epub").expect("miss"), None);
+    let stored = store.book(book_id).expect("book");
+    assert_eq!(stored.title.as_deref(), Some("Libro"));
+    assert_eq!(stored.authors, ["Ana", "Beto"]);
+
+    let chapters = store.chapters(book_id).expect("chapters");
+    assert_eq!(chapters.len(), 1);
+    assert_eq!(chapters[0].id, chapter_id);
+    assert_eq!(chapters[0].title, "Capítulo 1");
+    assert_eq!(
+        store.chapter(book_id, 1).expect("one").expect("present").id,
+        chapter_id
+    );
+    assert!(store.chapter(book_id, 2).expect("missing").is_none());
+}
+
+const V1_SCHEMA: &str = r#"
+CREATE TABLE books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL UNIQUE,
+    format TEXT NOT NULL,
+    title TEXT,
+    authors TEXT NOT NULL DEFAULT '[]',
+    language TEXT,
+    publisher TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE chapters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    chapter_index INTEGER NOT NULL,
+    parser_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(book_id, chapter_index)
+);
+CREATE TABLE fragments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+    fragment_index INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    state TEXT NOT NULL,
+    audio BLOB,
+    duration_ms INTEGER,
+    error TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(chapter_id, fragment_index)
+);
+CREATE INDEX idx_fragments_chapter_state ON fragments(chapter_id, state);
+PRAGMA user_version = 1;
+"#;
+
+#[test]
+fn migrates_a_version_one_database_without_losing_rows() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("legacy.db");
+    {
+        let connection = rusqlite::Connection::open(&path).expect("raw open");
+        connection.execute_batch(V1_SCHEMA).expect("v1 schema");
+        connection
+            .execute_batch(
+                "INSERT INTO books (id, path, format, authors)
+                     VALUES (1, '/tmp/legacy.epub', 'epub', '[\"Ana\"]');
+                 INSERT INTO chapters
+                     (id, book_id, chapter_index, parser_id, title, level, text)
+                     VALUES (1, 1, 1, 'epub:legacy', 'Legado', 1, 'texto');
+                 INSERT INTO fragments
+                     (chapter_id, fragment_index, text, state, audio, duration_ms, attempts)
+                     VALUES (1, 0, 'texto', 'validated', X'0102', 500, 1);",
+            )
+            .expect("legacy rows");
+    }
+
+    let store = SqliteStore::open(&path).expect("migrated");
+    let book_id = store
+        .book_id("/tmp/legacy.epub")
+        .expect("book lookup")
+        .expect("book exists");
+    let chapters = store.chapters(book_id).expect("chapters");
+    assert_eq!(chapters.len(), 1);
+    let fragments = store.fragments(chapters[0].id).expect("fragments");
+    assert_eq!(fragments.len(), 1);
+    assert_eq!(fragments[0].state, FragmentState::Validated);
+    assert_eq!(fragments[0].audio_bytes, Some(2));
+
+    store
+        .save_position(
+            chapters[0].id,
+            &PlaybackPosition {
+                fragment_index: 0,
+                offset_ms: 100,
+            },
+        )
+        .expect("migrated playback table works");
+
+    let connection = rusqlite::Connection::open(&path).expect("raw verify");
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("version");
+    assert_eq!(version, i64::from(SCHEMA_VERSION));
 }

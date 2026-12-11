@@ -76,7 +76,7 @@ pub fn u64_to_i64(context: &'static str, value: u64) -> StoreResult<i64> {
     })
 }
 
-fn to_usize(context: &'static str, value: i64) -> StoreResult<usize> {
+pub(crate) fn to_usize(context: &'static str, value: i64) -> StoreResult<usize> {
     usize::try_from(value).map_err(|_| invalid(context, value))
 }
 
