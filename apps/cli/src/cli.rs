@@ -1,0 +1,183 @@
+//! Command-line shape. Only the binary depends on clap; the rest of the crate
+//! receives plain [`CliOverrides`].
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+
+use crate::{CliOverrides, JobPaths};
+
+/// Sonovia: convierte libros digitales en audiolibros.
+#[derive(Debug, Parser)]
+#[command(name = "sonovia", version, about, propagate_version = true)]
+pub struct Cli {
+    /// Subcommand to execute.
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// Available commands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Synthesize text into MP3 audio.
+    Tts(TtsArgs),
+}
+
+/// Arguments for `sonovia tts`.
+///
+/// Every setting is optional: when omitted, the value comes from the
+/// environment, then `sonovia.toml`, then the built-in default.
+#[derive(Debug, Args)]
+pub struct TtsArgs {
+    /// Read text from this file instead of standard input.
+    #[arg(long, value_name = "FILE")]
+    pub input: Option<PathBuf>,
+
+    /// Write MP3 audio to this file instead of standard output.
+    #[arg(long, value_name = "FILE")]
+    pub audio_out: Option<PathBuf>,
+
+    /// Write metadata JSON to this file. Without it, no metadata is written.
+    #[arg(long, value_name = "FILE")]
+    pub metadata_out: Option<PathBuf>,
+
+    /// Configuration file. Defaults to `sonovia.toml` when it exists.
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+
+    /// Normalization profile: `book` or `technical`.
+    #[arg(long, value_name = "PROFILE")]
+    pub profile: Option<String>,
+
+    /// Language: `auto`, `es` or `en`.
+    #[arg(long, value_name = "LANGUAGE")]
+    pub language: Option<String>,
+
+    /// Voice used for Spanish text.
+    #[arg(long, value_name = "VOICE")]
+    pub voice: Option<String>,
+
+    /// Voice used for English text.
+    #[arg(long, value_name = "VOICE")]
+    pub english_voice: Option<String>,
+
+    /// Audio format: `mp3-24k-48k`, `mp3-24k-96k`, `mp3-48k-96k` or
+    /// `mp3-48k-192k`.
+    #[arg(long, value_name = "FORMAT")]
+    pub format: Option<String>,
+
+    /// Prosody rate, for example `+0%`.
+    #[arg(long, value_name = "RATE")]
+    pub rate: Option<String>,
+
+    /// Prosody pitch, for example `+0Hz`.
+    #[arg(long, value_name = "PITCH")]
+    pub pitch: Option<String>,
+
+    /// Prosody volume, for example `+0%`.
+    #[arg(long, value_name = "VOLUME")]
+    pub volume: Option<String>,
+
+    /// Boundary granularity: `sentence` or `word`.
+    #[arg(long, value_name = "BOUNDARY")]
+    pub boundary: Option<String>,
+
+    /// Hard timeout for one synthesis request, in milliseconds.
+    #[arg(long = "timeout-ms", value_name = "MS")]
+    pub request_timeout_ms: Option<u64>,
+
+    /// TCP/TLS connection timeout, in milliseconds.
+    #[arg(long = "connect-timeout-ms", value_name = "MS")]
+    pub connect_timeout_ms: Option<u64>,
+
+    /// Per-message receive timeout, in milliseconds.
+    #[arg(long = "receive-timeout-ms", value_name = "MS")]
+    pub receive_timeout_ms: Option<u64>,
+
+    /// Retries after the first failed attempt.
+    #[arg(long, value_name = "N")]
+    pub retries: Option<u32>,
+
+    /// Delay before the first retry, in milliseconds.
+    #[arg(long = "retry-delay-ms", value_name = "MS")]
+    pub retry_delay_ms: Option<u64>,
+
+    /// English-word ratio above which the English voice is used.
+    #[arg(long = "english-ratio-threshold", value_name = "RATIO")]
+    pub english_ratio_threshold: Option<f64>,
+
+    /// Maximum normalized characters accepted in one run.
+    #[arg(long = "max-text-chars", value_name = "N")]
+    pub max_text_chars: Option<usize>,
+}
+
+impl TtsArgs {
+    /// Paths for this run.
+    pub fn paths(&self) -> JobPaths {
+        JobPaths {
+            input: self.input.clone(),
+            audio_out: self.audio_out.clone(),
+            metadata_out: self.metadata_out.clone(),
+        }
+    }
+
+    /// Converts the CLI layer into the uniform override shape.
+    pub fn overrides(&self) -> CliOverrides {
+        CliOverrides {
+            profile: self.profile.clone(),
+            language: self.language.clone(),
+            spanish_voice: self.voice.clone(),
+            english_voice: self.english_voice.clone(),
+            format: self.format.clone(),
+            rate: self.rate.clone(),
+            pitch: self.pitch.clone(),
+            volume: self.volume.clone(),
+            boundary: self.boundary.clone(),
+            connect_timeout_ms: self.connect_timeout_ms,
+            receive_timeout_ms: self.receive_timeout_ms,
+            request_timeout_ms: self.request_timeout_ms,
+            retries: self.retries,
+            retry_delay_ms: self.retry_delay_ms,
+            english_ratio_threshold: self.english_ratio_threshold,
+            max_text_chars: self.max_text_chars,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn parses_tts_paths_and_overrides() {
+        let cli = Cli::parse_from([
+            "sonovia",
+            "tts",
+            "--input",
+            "in.txt",
+            "--audio-out",
+            "out.mp3",
+            "--metadata-out",
+            "out.json",
+            "--profile",
+            "technical",
+            "--timeout-ms",
+            "1500",
+        ]);
+        let Command::Tts(args) = cli.command;
+        let paths = args.paths();
+        assert_eq!(paths.input, Some(PathBuf::from("in.txt")));
+        assert_eq!(paths.audio_out, Some(PathBuf::from("out.mp3")));
+        assert_eq!(paths.metadata_out, Some(PathBuf::from("out.json")));
+        let overrides = args.overrides();
+        assert_eq!(overrides.profile.as_deref(), Some("technical"));
+        assert_eq!(overrides.request_timeout_ms, Some(1_500));
+        assert_eq!(overrides.retries, None);
+    }
+}

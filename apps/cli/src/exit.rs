@@ -1,0 +1,61 @@
+//! Stable process exit codes.
+//!
+//! Codes are part of the CLI contract, so they live in one place and are
+//! mapped from typed errors instead of being chosen ad hoc.
+
+use sonovia_domain::TtsError;
+
+/// Success.
+pub const OK: u8 = 0;
+/// Usage error (unknown flag, missing value, bad argument type).
+pub const USAGE: u8 = 2;
+/// Invalid configuration or unsupported language.
+pub const CONFIG: u8 = 3;
+/// The text is empty after normalization.
+pub const EMPTY_TEXT: u8 = 4;
+/// The engine is unavailable, the network failed or the request timed out.
+pub const ENGINE: u8 = 5;
+/// The engine failed while producing audio.
+pub const SYNTHESIS: u8 = 6;
+/// Reading or writing local data failed.
+pub const IO: u8 = 7;
+
+/// Maps a typed error to its documented exit code.
+pub fn code_for(error: &TtsError) -> u8 {
+    match error {
+        TtsError::EmptyText => EMPTY_TEXT,
+        TtsError::InvalidConfig { .. } | TtsError::UnsupportedLanguage(_) => CONFIG,
+        TtsError::EngineUnavailable(_) | TtsError::Network(_) | TtsError::Timeout(_) => ENGINE,
+        TtsError::Synthesis(_) => SYNTHESIS,
+        TtsError::Io(_) => IO,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use sonovia_domain::Language;
+
+    #[test]
+    fn matches_the_documented_table() {
+        assert_eq!(code_for(&TtsError::EmptyText), 4);
+        assert_eq!(
+            code_for(&TtsError::InvalidConfig {
+                field: "x",
+                reason: "y".to_owned()
+            }),
+            3
+        );
+        assert_eq!(
+            code_for(&TtsError::UnsupportedLanguage(Language::English)),
+            3
+        );
+        assert_eq!(code_for(&TtsError::EngineUnavailable("x".to_owned())), 5);
+        assert_eq!(code_for(&TtsError::Network("x".to_owned())), 5);
+        assert_eq!(code_for(&TtsError::Timeout(Duration::from_secs(1))), 5);
+        assert_eq!(code_for(&TtsError::Synthesis("x".to_owned())), 6);
+        assert_eq!(code_for(&TtsError::Io(std::io::Error::other("x"))), 7);
+    }
+}
