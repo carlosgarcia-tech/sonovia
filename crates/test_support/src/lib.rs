@@ -9,6 +9,9 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
+mod engine;
+pub use engine::{FakeTtsEngine, RecordedCall};
+
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, text_string, Bookmark, Document, Object, Stream};
 use zip::write::SimpleFileOptions;

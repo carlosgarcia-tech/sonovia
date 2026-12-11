@@ -13,5 +13,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
 lopdf.workspace = true
+sonovia-domain.workspace = true
+tokio.workspace = true
 zip.workspace = true
