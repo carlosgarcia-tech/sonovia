@@ -30,4 +30,6 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+sonovia-test-support = { path = "../../crates/test_support" }
+tempfile.workspace = true
 tokio.workspace = true
