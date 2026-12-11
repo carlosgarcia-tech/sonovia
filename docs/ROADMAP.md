@@ -13,13 +13,16 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
 - CLI `sonovia tts` con MP3 y metadatos JSON.
 - Configuración TOML + entorno + flags.
 
-## Etapa 2 — Importación de libros
+## Etapa 2 — Importación de libros (completada)
 
-- Lectura de PDF y EPUB con librerías Rust.
-- Extracción de texto y metadatos (título, autor, idioma).
-- Detección y listado de capítulos.
-- Perfil de normalización por tipo de libro.
-- Sin OCR en esta etapa.
+- Lectura de PDF y EPUB con librerías Rust (`rbook`, `pdf-extract`/`lopdf`).
+- Extracción de texto y metadatos (título, autor, idioma, editorial).
+- Detección y listado de capítulos:
+  - EPUB: índice NCX/EPUB 3, con respaldo por documento de lectura.
+  - PDF: marcadores, con respaldo por página.
+- Extracción de un capítulo como texto plano.
+- CLI `sonovia inspect` (JSON versionado) y `sonovia extract` (texto).
+- Sin OCR en esta etapa; documentos cifrados se rechazan.
 
 ## Etapa 3 — Persistencia y reanudación
 

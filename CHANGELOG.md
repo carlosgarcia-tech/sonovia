@@ -2,6 +2,24 @@
 
 Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- Crate `sonovia-document`: importación de EPUB (`rbook`) y PDF
+  (`pdf-extract`/`lopdf`) con detección de formato por magic bytes.
+- Modelo de capítulos basado en el índice del EPUB y en los marcadores del PDF,
+  con respaldo a secciones/páginas y capítulo `Inicio` para los huecos.
+- Conversión XHTML a texto con `quick-xml`, conservando párrafos y bloques
+  preformateados.
+- Casos de uso `inspect_document` y `extract_document_chapter`.
+- CLI `sonovia inspect` (JSON `schema_version: 1`) y `sonovia extract`
+  (texto plano a stdout o archivo).
+- Código de salida `8` para errores de importación y códigos `E_DOC_*`.
+- Crate de desarrollo `sonovia-test-support` con fixtures EPUB/PDF generados en
+  código.
+- MSRV del workspace a Rust 1.88.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

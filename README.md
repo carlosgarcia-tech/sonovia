@@ -6,16 +6,17 @@ probado.
 
 ## Estado actual
 
-Etapa 1: módulo TTS extraído de la experiencia de OrbitBot, sin depender de
-OrbitBot. Incluye:
+Etapa 1 (módulo TTS) y Etapa 2 (importación de libros) están implementadas.
+Incluye:
 
 - Contratos puros (`sonovia-domain`).
 - Procesamiento de texto para libros y contenido técnico (`sonovia-text`).
+- Lectura de EPUB y PDF con detección de capítulos (`sonovia-document`).
 - Adaptador Edge TTS con timeouts y reintentos (`sonovia-tts`).
-- Caso de uso de síntesis (`sonovia-application`).
-- CLI `sonovia tts` con audio y metadatos JSON (`apps/cli`).
+- Casos de uso de síntesis e importación (`sonovia-application`).
+- CLI `sonovia tts`, `sonovia inspect` y `sonovia extract` (`apps/cli`).
 
-Todavía no incluye importación de PDF/EPUB, persistencia, planificación,
+Todavía no incluye persistencia, planificación, ensamblado con FFmpeg,
 reproducción ni interfaz gráfica. Consulta `docs/ROADMAP.md`.
 
 ## Construir y probar
@@ -45,6 +46,29 @@ El audio se escribe en stdout o en `--audio-out`. Los metadatos JSON se escriben
 en `--metadata-out`. Los logs van siempre a stderr, nunca se mezclan con el
 audio.
 
+### Importar un libro
+
+```bash
+# Metadatos y capítulos como JSON (schema_version 1)
+cargo run -p sonovia-cli -- inspect --input libro.epub --pretty
+
+# Extraer un capítulo a texto plano; puede canalizarse al TTS
+cargo run -p sonovia-cli -- extract --input libro.pdf --chapter 3 \
+  | cargo run -p sonovia-cli -- tts > capitulo-3.mp3
+
+# O guardar el texto en un archivo
+cargo run -p sonovia-cli -- extract --input libro.epub --chapter 1 \
+  --output capitulo-1.txt
+```
+
+- EPUB: los capítulos salen del índice del libro (NCX o navegación EPUB 3).
+  Si no hay índice utilizable, cada documento de lectura es una sección.
+- PDF: los capítulos salen de los marcadores. Si no hay marcadores utilizables,
+  cada página es un capítulo (`Página N`).
+- Los huecos antes del primer capítulo se agrupan como `Inicio`.
+- No hay OCR: un capítulo escaneado o vacío produce `E_DOC_EMPTY`.
+- Los documentos cifrados se rechazan con `E_DOC_ENCRYPTED`.
+
 ## Configuración
 
 Precedencia: flags de CLI > variables de entorno `SONOVIA_*` > `sonovia.toml` >
@@ -61,8 +85,10 @@ detrás de un trait para poder añadir Piper o Kokoro más adelante.
 
 - `docs/ARCHITECTURE.md`: módulos, dependencias y contratos.
 - `docs/ROADMAP.md`: etapas del producto.
-- `docs/decisions/0001-tts-extraction.md`: por qué se extrajo así.
+- `docs/decisions/0001-tts-extraction.md`: por qué se extrajo el TTS así.
+- `docs/decisions/0002-document-parsing.md`: librerías EPUB/PDF y modelo de
+  capítulos.
 
 ## Licencia
 
-Pendiente de definir. El código se distribuirá como open source.
+MIT. Consulta `Cargo.toml`.
