@@ -24,13 +24,15 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
 - CLI `sonovia inspect` (JSON versionado) y `sonovia extract` (texto).
 - Sin OCR en esta etapa; documentos cifrados se rechazan.
 
-## Etapa 3 — Persistencia y reanudación
+## Etapa 3 — Persistencia y reanudación (completada)
 
-- SQLite para libros, capítulos y fragmentos.
+- SQLite para libros, capítulos y fragmentos, con esquema versionado.
 - Estado por fragmento: pendiente, sintetizando, validado, fallido.
 - Reanudación sin volver a sintetizar fragmentos ya validados.
 - Concurrencia configurable y persistencia incremental.
-- Benchmarks de memoria y tiempo en CPU.
+- Benchmarks de memoria y tiempo en CPU
+  (`cargo bench -p sonovia-persistence --bench persistence`).
+- CLI `sonovia render` con salida JSON versionada.
 
 ## Etapa 4 — Ensamblado y reproducción
 

@@ -20,6 +20,7 @@ sonovia-domain.workspace = true
 sonovia-text.workspace = true
 sonovia-tts.workspace = true
 sonovia-application.workspace = true
+sonovia-persistence = { path = "../../crates/persistence" }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

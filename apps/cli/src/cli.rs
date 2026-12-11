@@ -25,6 +25,8 @@ pub enum Command {
     Inspect(InspectArgs),
     /// Extract one chapter as plain text.
     Extract(ExtractArgs),
+    /// Render one chapter into resumable fragments in a SQLite store.
+    Render(Box<RenderArgs>),
 }
 
 /// Arguments for `sonovia inspect`.
@@ -55,24 +57,12 @@ pub struct ExtractArgs {
     pub output: Option<PathBuf>,
 }
 
-/// Arguments for `sonovia tts`.
+/// Synthesis settings shared by `tts` and `render`.
 ///
 /// Every setting is optional: when omitted, the value comes from the
 /// environment, then `sonovia.toml`, then the built-in default.
 #[derive(Debug, Args)]
-pub struct TtsArgs {
-    /// Read text from this file instead of standard input.
-    #[arg(long, value_name = "FILE")]
-    pub input: Option<PathBuf>,
-
-    /// Write MP3 audio to this file instead of standard output.
-    #[arg(long, value_name = "FILE")]
-    pub audio_out: Option<PathBuf>,
-
-    /// Write metadata JSON to this file. Without it, no metadata is written.
-    #[arg(long, value_name = "FILE")]
-    pub metadata_out: Option<PathBuf>,
-
+pub struct SynthesisOptions {
     /// Configuration file. Defaults to `sonovia.toml` when it exists.
     #[arg(long, value_name = "FILE")]
     pub config: Option<PathBuf>,
@@ -143,16 +133,7 @@ pub struct TtsArgs {
     pub max_text_chars: Option<usize>,
 }
 
-impl TtsArgs {
-    /// Paths for this run.
-    pub fn paths(&self) -> JobPaths {
-        JobPaths {
-            input: self.input.clone(),
-            audio_out: self.audio_out.clone(),
-            metadata_out: self.metadata_out.clone(),
-        }
-    }
-
+impl SynthesisOptions {
     /// Converts the CLI layer into the uniform override shape.
     pub fn overrides(&self) -> CliOverrides {
         CliOverrides {
@@ -174,6 +155,74 @@ impl TtsArgs {
             max_text_chars: self.max_text_chars,
         }
     }
+}
+
+/// Arguments for `sonovia tts`.
+#[derive(Debug, Args)]
+pub struct TtsArgs {
+    /// Read text from this file instead of standard input.
+    #[arg(long, value_name = "FILE")]
+    pub input: Option<PathBuf>,
+
+    /// Write MP3 audio to this file instead of standard output.
+    #[arg(long, value_name = "FILE")]
+    pub audio_out: Option<PathBuf>,
+
+    /// Write metadata JSON to this file. Without it, no metadata is written.
+    #[arg(long, value_name = "FILE")]
+    pub metadata_out: Option<PathBuf>,
+
+    /// Synthesis settings shared with `render`.
+    #[command(flatten)]
+    pub synthesis: SynthesisOptions,
+}
+
+impl TtsArgs {
+    /// Paths for this run.
+    pub fn paths(&self) -> JobPaths {
+        JobPaths {
+            input: self.input.clone(),
+            audio_out: self.audio_out.clone(),
+            metadata_out: self.metadata_out.clone(),
+        }
+    }
+
+    /// Converts the CLI layer into the uniform override shape.
+    pub fn overrides(&self) -> CliOverrides {
+        self.synthesis.overrides()
+    }
+}
+
+/// Arguments for `sonovia render`.
+#[derive(Debug, Args)]
+pub struct RenderArgs {
+    /// EPUB or PDF file to render.
+    #[arg(long, value_name = "FILE")]
+    pub input: PathBuf,
+
+    /// One-based chapter index shown by `sonovia inspect`.
+    #[arg(long, value_name = "N")]
+    pub chapter: usize,
+
+    /// SQLite database used to persist books, chapters and fragments.
+    #[arg(long, value_name = "FILE", default_value = "sonovia.db")]
+    pub store: PathBuf,
+
+    /// Fragments synthesized at the same time. Defaults to 2.
+    #[arg(long, value_name = "N")]
+    pub concurrency: Option<usize>,
+
+    /// Maximum characters per fragment. Defaults to 1200.
+    #[arg(long = "max-segment-chars", value_name = "N")]
+    pub max_segment_chars: Option<usize>,
+
+    /// Attempts allowed per fragment across runs. Defaults to 3.
+    #[arg(long = "max-attempts", value_name = "N")]
+    pub max_attempts: Option<u32>,
+
+    /// Synthesis settings shared with `tts`.
+    #[command(flatten)]
+    pub synthesis: SynthesisOptions,
 }
 
 #[cfg(test)]
@@ -240,5 +289,49 @@ mod tests {
         assert_eq!(args.input, PathBuf::from("book.pdf"));
         assert_eq!(args.chapter, 3);
         assert_eq!(args.output, Some(PathBuf::from("chapter.txt")));
+    }
+
+    #[test]
+    fn parses_render_arguments_and_defaults() {
+        let cli = Cli::parse_from([
+            "sonovia",
+            "render",
+            "--input",
+            "book.epub",
+            "--chapter",
+            "3",
+            "--store",
+            "library.db",
+            "--concurrency",
+            "4",
+            "--max-segment-chars",
+            "900",
+            "--max-attempts",
+            "5",
+            "--profile",
+            "technical",
+        ]);
+        let Command::Render(args) = cli.command else {
+            panic!("expected render command");
+        };
+        assert_eq!(args.input, PathBuf::from("book.epub"));
+        assert_eq!(args.chapter, 3);
+        assert_eq!(args.store, PathBuf::from("library.db"));
+        assert_eq!(args.concurrency, Some(4));
+        assert_eq!(args.max_segment_chars, Some(900));
+        assert_eq!(args.max_attempts, Some(5));
+        assert_eq!(
+            args.synthesis.overrides().profile.as_deref(),
+            Some("technical")
+        );
+
+        let cli = Cli::parse_from(["sonovia", "render", "--input", "b.pdf", "--chapter", "1"]);
+        let Command::Render(args) = cli.command else {
+            panic!("expected render command");
+        };
+        assert_eq!(args.store, PathBuf::from("sonovia.db"));
+        assert_eq!(args.concurrency, None);
+        assert_eq!(args.max_segment_chars, None);
+        assert_eq!(args.max_attempts, None);
     }
 }

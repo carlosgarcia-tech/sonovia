@@ -12,14 +12,18 @@ apps/cli
  ├── sonovia-application
  │    ├── sonovia-document
  │    │    └── sonovia-domain
- │    └── sonovia-text
- │         └── sonovia-domain
- └── sonovia-tts
+ │    ├── sonovia-text
+ │    │    └── sonovia-domain
+ │    └── sonovia-domain
+ ├── sonovia-tts
+ │    └── sonovia-domain
+ └── sonovia-persistence
       └── sonovia-domain
 ```
 
 `sonovia-test-support` solo existe como dependencia de desarrollo: construye
-fixtures EPUB/PDF en código y nunca se enlaza en binarios de producción.
+fixtures EPUB/PDF y un motor TTS falso en código, y nunca se enlaza en binarios
+de producción.
 
 Reglas que se cumplen:
 
@@ -29,7 +33,9 @@ Reglas que se cumplen:
 - `sonovia-document` es el **único** crate que conoce `rbook`, `pdf-extract`,
   `lopdf` y `quick-xml`.
 - `sonovia-tts` es el **único** crate que conoce `edge-tts-rust`.
-- `sonovia-application` orquesta texto, documentos y un `TtsEngine` inyectado.
+- `sonovia-persistence` es el **único** crate que conoce SQL y `rusqlite`.
+- `sonovia-application` orquesta texto, documentos, un `TtsEngine` inyectado y
+  un `AudiobookStore` inyectado.
 - `apps/cli` compone todo; no contiene reglas de negocio.
 - No hay ciclos.
 
@@ -49,6 +55,9 @@ Contratos puros:
 - `DocumentFormat`, `DocumentMetadata`, `ChapterSummary`, `DocumentOutline` y
   `ChapterContent`.
 - `DocumentError`: error tipado con códigos estables (`E_DOC_*`).
+- Persistencia: `AudiobookStore`, identificadores opacos (`BookId`,
+  `ChapterId`, `FragmentId`), `FragmentState`, registros y `StoreError` con
+  códigos estables (`E_STORE_*`).
 
 ### `sonovia-text`
 
@@ -89,6 +98,21 @@ Contratos puros:
 - `RetryingEngine`: decorador con backoff exponencial acotado. Solo reintenta
   `Network`, `Timeout` y `Synthesis`; nunca configuración, texto vacío o I/O.
 
+### `sonovia-persistence`
+
+- `SqliteStore`: implementación de `AudiobookStore` sobre SQLite con
+  `rusqlite` y SQLite embebido (`bundled`), sin dependencia del sistema.
+- Una conexión detrás de un `Mutex` con WAL. SQLite serializa escrituras de
+  todos modos; la concurrencia real vive en las llamadas de red.
+- Esquema versionado con `user_version`; un esquema más nuevo se rechaza.
+- `upsert_book`/`upsert_chapter` idempotentes por ruta e índice.
+- `sync_fragments` conserva los fragmentos validados y reutiliza sus índices.
+- `claim_fragment` es un `UPDATE` condicional: solo toma fragmentos `pending` o
+  `failed` con intentos disponibles, seguro ante varios procesos.
+- `reset_interrupted` devuelve a `pending` lo que quedó `synthesizing` tras un
+  corte.
+- Guarda el audio y la duración del fragmento validado para reanudar sin red.
+
 ### `sonovia-application`
 
 - `SpeechSynthesizer`: normaliza, detecta idioma, elige voz, aplica respelling,
@@ -98,6 +122,11 @@ Contratos puros:
 - `SynthesisMetadata` con `schema_version: 1`.
 - `inspect_document` y `extract_document_chapter`: puerta única de importación
   para CLI y etapas futuras.
+- `render_chapter`: divide el texto, sincroniza fragmentos, salta los ya
+  validados y sintetiza el resto con un `JoinSet` acotado por
+  `RenderConfig::concurrency`. Un fallo de un fragmento se registra y no aborta
+  el resto; los intentos se controlan entre ejecuciones.
+- `RenderReport`: total, ya validados, nuevos y fallidos.
 
 ### `apps/cli`
 
@@ -107,7 +136,9 @@ Contratos puros:
   capítulos y avisos del parser.
 - `sonovia extract`: texto plano de un capítulo a stdout o archivo, pensado para
   canalizarse a `sonovia tts`.
-- Configuración con precedencia explícita.
+- `sonovia render`: importa el capítulo, lo persiste en SQLite y sintetiza sus
+  fragmentos con reanudación; salida JSON versionada (`schema_version: 1`).
+- Configuración con precedencia explícita, compartida entre `tts` y `render`.
 - Códigos de salida estables.
 - Logs siempre a **stderr**; el audio, el JSON y el texto nunca se mezclan en
   stdout.
@@ -139,9 +170,29 @@ texto crudo
   → stdout/archivo MP3 y archivo JSON opcional
 ```
 
-Esta etapa hace **una** llamada al motor por ejecución. La segmentación existe y
-está probada, pero la concatenación de fragmentos y la reanudación pertenecen a
-etapas posteriores.
+Esta etapa hace **una** llamada al motor por ejecución de `tts`. Para libros,
+`render` segmenta el capítulo, persiste cada fragmento y lo sintetiza con
+concurrencia acotada; el ensamblado final pertenece a la Etapa 4.
+
+## Flujo de render con reanudación
+
+```
+libro
+  → inspect + extract del capítulo
+  → upsert_book / upsert_chapter (invalida si cambió el texto)
+  → TextSegmenter → sync_fragments
+  → reset_interrupted
+  → snapshot (solo pending/failed con intentos disponibles)
+  → JoinSet acotado por concurrency
+       → claim_fragment (UPDATE condicional)
+       → SpeechSynthesizer
+       → mark_validated (audio + duración) o mark_failed
+  → RenderReport
+```
+
+Si el proceso muere, los fragmentos `synthesizing` vuelven a `pending` en la
+siguiente ejecución. Los `validated` se conservan con su audio y nunca vuelven
+al motor.
 
 ## Configuración
 
@@ -167,6 +218,7 @@ en silencio.
 | `6` | Fallo de síntesis |
 | `7` | Error de lectura/escritura local |
 | `8` | Libro no importable: formato, cifrado, parser, vacío o capítulo inexistente |
+| `9` | Error de persistencia: apertura, esquema o escritura de la base |
 
 Los códigos de error internos (`E_CONFIG`, `E_NETWORK`, ...) se imprimen en
 stderr junto al mensaje.
@@ -180,6 +232,10 @@ stderr junto al mensaje.
 - La detección de capítulos no usa heurísticas de tamaño de fuente ni análisis
   de diseño: EPUB depende de su índice y PDF de sus marcadores, con respaldo de
   página/sección.
-- Aún no hay base de datos, cola de tareas, ensamblado FFmpeg, reproducción ni
-  GUI. La importación tampoco convierte el libro completo: se extrae el capítulo
-  que el usuario pida.
+- Aún no hay ensamblado FFmpeg, reproducción ni GUI. La importación tampoco
+  convierte el libro completo: se extrae y renderiza el capítulo que el usuario
+  pida.
+- `render` persiste el audio por fragmento, pero todavía no une los fragmentos
+  en un MP3 de capítulo.
+- La base de datos guarda fragmentos de un capítulo a la vez; no hay una cola
+  global de capítulos.

@@ -7,11 +7,14 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use sonovia_application::{extract_document_chapter, inspect_document};
-use sonovia_domain::{DocumentError, DocumentOutline, DocumentResult};
+use sonovia_application::{extract_document_chapter, inspect_document, RenderReport};
+use sonovia_domain::{BookRecord, ChapterRecord, DocumentError, DocumentOutline, DocumentResult};
 
 /// Version of the `inspect` JSON contract.
 pub const INSPECTION_SCHEMA_VERSION: u32 = 1;
+
+/// Version of the `render` JSON contract.
+pub const RENDER_SCHEMA_VERSION: u32 = 1;
 
 /// JSON document emitted by `sonovia inspect`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +77,106 @@ pub struct ExtractionReport {
     pub text: String,
     /// Number of Unicode scalar values.
     pub chars: usize,
+}
+
+/// JSON document emitted by `sonovia render`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderOutput {
+    /// Schema version, so consumers can evolve safely.
+    pub schema_version: u32,
+    /// Book that was rendered.
+    pub book: RenderBook,
+    /// Chapter that was rendered.
+    pub chapter: RenderChapter,
+    /// Fragment counters.
+    pub fragments: RenderFragments,
+    /// Wall-clock duration of the synthesis phase.
+    pub elapsed_ms: u64,
+    /// Store file that received the fragments.
+    pub store: String,
+}
+
+/// Book block of the render contract.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderBook {
+    /// Absolute source path.
+    pub path: String,
+    /// Container format (`epub` or `pdf`).
+    pub format: String,
+    /// Main title, when declared.
+    pub title: Option<String>,
+}
+
+/// Chapter block of the render contract.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderChapter {
+    /// One-based chapter index.
+    pub index: usize,
+    /// Stable parser key.
+    pub id: String,
+    /// Human-readable title.
+    pub title: String,
+}
+
+/// Fragment counters of the render contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderFragments {
+    /// Total fragments in the chapter.
+    pub total: usize,
+    /// Fragments already validated before this run.
+    pub already_validated: usize,
+    /// Fragments validated during this run.
+    pub newly_validated: usize,
+    /// Fragments still failed after this run.
+    pub failed: usize,
+}
+
+impl RenderOutput {
+    /// Builds the serializable view from the persisted records and the report.
+    pub fn new(
+        book: &BookRecord,
+        chapter: &ChapterRecord,
+        report: &RenderReport,
+        store: &Path,
+    ) -> Self {
+        Self {
+            schema_version: RENDER_SCHEMA_VERSION,
+            book: RenderBook {
+                path: book.path.clone(),
+                format: book.format.as_str().to_owned(),
+                title: book.title.clone(),
+            },
+            chapter: RenderChapter {
+                index: chapter.index,
+                id: chapter.parser_id.clone(),
+                title: chapter.title.clone(),
+            },
+            fragments: RenderFragments {
+                total: report.fragments,
+                already_validated: report.already_validated,
+                newly_validated: report.newly_validated,
+                failed: report.failed,
+            },
+            elapsed_ms: report.elapsed_ms,
+            store: store.display().to_string(),
+        }
+    }
+
+    /// Serializes the contract, always with a trailing newline.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DocumentError::Io`] if serialization fails.
+    pub fn to_json(&self, pretty: bool) -> DocumentResult<Vec<u8>> {
+        let mut json = if pretty {
+            serde_json::to_vec_pretty(self)
+        } else {
+            serde_json::to_vec(self)
+        }
+        .map_err(|error| DocumentError::Io(std::io::Error::other(error)))?;
+        json.push(b'\n');
+        Ok(json)
+    }
 }
 
 impl Inspection {
@@ -192,5 +295,48 @@ mod tests {
         let json = serde_json::to_string(&inspection).expect("serialize");
         let parsed: Inspection = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(parsed, inspection);
+    }
+
+    #[test]
+    fn serializes_the_documented_render_schema() {
+        let book = BookRecord {
+            path: "/tmp/libro.epub".to_owned(),
+            format: DocumentFormat::Epub,
+            title: Some("Libro".to_owned()),
+            authors: vec!["Ana".to_owned()],
+            language: Some("es".to_owned()),
+            publisher: None,
+        };
+        let chapter = ChapterRecord {
+            index: 3,
+            parser_id: "epub:ch3".to_owned(),
+            title: "Capítulo 3".to_owned(),
+            level: 1,
+            text: "texto".to_owned(),
+        };
+        let report = RenderReport {
+            fragments: 10,
+            already_validated: 4,
+            newly_validated: 5,
+            failed: 1,
+            elapsed_ms: 1_200,
+        };
+
+        let output = RenderOutput::new(&book, &chapter, &report, Path::new("library.db"));
+        let json = serde_json::to_value(&output).expect("render output serializes");
+        assert_eq!(json["schema_version"], 1);
+        assert_eq!(json["book"]["path"], "/tmp/libro.epub");
+        assert_eq!(json["book"]["format"], "epub");
+        assert_eq!(json["book"]["title"], "Libro");
+        assert_eq!(json["chapter"]["index"], 3);
+        assert_eq!(json["chapter"]["id"], "epub:ch3");
+        assert_eq!(json["fragments"]["total"], 10);
+        assert_eq!(json["fragments"]["already_validated"], 4);
+        assert_eq!(json["fragments"]["newly_validated"], 5);
+        assert_eq!(json["fragments"]["failed"], 1);
+        assert_eq!(json["store"], "library.db");
+
+        let bytes = output.to_json(false).expect("json bytes");
+        assert!(bytes.ends_with(b"\n"));
     }
 }

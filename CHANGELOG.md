@@ -2,6 +2,32 @@
 
 Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-11
+
+### Added
+
+- Contratos de persistencia en `sonovia-domain`: identificadores opacos,
+  ciclo de vida (`pending`, `synthesizing`, `validated`, `failed`), registros de
+  libro/capítulo/fragmento y el trait `AudiobookStore`.
+- Crate `sonovia-persistence` con SQLite (`rusqlite` 0.40 y SQLite embebido):
+  esquema versionado con `user_version`, libros, capítulos y fragmentos,
+  audio por fragmento y reclamación atómica para trabajo concurrente.
+- Reanudación real: los fragmentos validados nunca se vuelven a sintetizar; los
+  interrumpidos vuelven a `pending` y los fallidos se reintentan mientras queden
+  intentos.
+- Invalidación automática cuando cambia el texto del capítulo, para no reutilizar
+  audio de un origen distinto.
+- Caso de uso `render_chapter` con concurrencia acotada, aislamiento de fallos
+  por fragmento y reporte de contadores.
+- CLI `sonovia render` con JSON `schema_version: 1`, `--store`,
+  `--concurrency`, `--max-segment-chars` y `--max-attempts`.
+- Configuración de síntesis compartida entre `sonovia tts` y `sonovia render`.
+- Código de salida `9` para errores de persistencia y códigos `E_STORE_*`.
+- Benchmark de persistencia (`cargo bench -p sonovia-persistence --bench
+  persistence`) con tiempo y memoria pico.
+- MSRV sin cambios (Rust 1.88); `rusqlite` se fija en 0.40 porque 0.41+ exige
+  Rust 1.89.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

@@ -6,18 +6,21 @@ probado.
 
 ## Estado actual
 
-Etapa 1 (módulo TTS) y Etapa 2 (importación de libros) están implementadas.
-Incluye:
+Etapas 1 (módulo TTS), 2 (importación de libros) y 3 (persistencia y
+reanudación) están implementadas. Incluye:
 
 - Contratos puros (`sonovia-domain`).
 - Procesamiento de texto para libros y contenido técnico (`sonovia-text`).
 - Lectura de EPUB y PDF con detección de capítulos (`sonovia-document`).
 - Adaptador Edge TTS con timeouts y reintentos (`sonovia-tts`).
-- Casos de uso de síntesis e importación (`sonovia-application`).
-- CLI `sonovia tts`, `sonovia inspect` y `sonovia extract` (`apps/cli`).
+- Casos de uso de síntesis, importación y render por capítulo
+  (`sonovia-application`).
+- Persistencia SQLite con reanudación por fragmento (`sonovia-persistence`).
+- CLI `sonovia tts`, `sonovia inspect`, `sonovia extract` y `sonovia render`
+  (`apps/cli`).
 
-Todavía no incluye persistencia, planificación, ensamblado con FFmpeg,
-reproducción ni interfaz gráfica. Consulta `docs/ROADMAP.md`.
+Todavía no incluye ensamblado con FFmpeg, reproducción ni interfaz gráfica.
+Consulta `docs/ROADMAP.md`.
 
 ## Construir y probar
 
@@ -109,6 +112,35 @@ cargo run -p sonovia-cli -- extract --input libro.epub --chapter 1 \
 - No hay OCR: un capítulo escaneado o vacío produce `E_DOC_EMPTY`.
 - Los documentos cifrados se rechazan con `E_DOC_ENCRYPTED`.
 
+### Renderizar un capítulo con reanudación
+
+```bash
+# Sintetiza el capítulo 3 en fragmentos persistidos dentro de library.db
+cargo run -p sonovia-cli -- render \
+  --input libro.epub \
+  --chapter 3 \
+  --store library.db \
+  --concurrency 4
+```
+
+El comando divide el capítulo en fragmentos, los guarda en SQLite y sintetiza
+con concurrencia acotada. Cada fragmento queda en estado `pending`,
+`synthesizing`, `validated` o `failed`.
+
+- Si vuelves a ejecutar el mismo comando, los fragmentos ya `validated` no se
+  sintetizan otra vez; solo se retoma lo pendiente o fallido.
+- Si el texto del capítulo cambia, los fragmentos anteriores se invalidan para
+  no reutilizar audio de un origen distinto.
+- `--max-attempts` limita los intentos por fragmento entre ejecuciones.
+- La salida es JSON (`schema_version: 1`) con el total, los ya validados, los
+  nuevos y los que siguen fallidos. El código de salida `9` indica un fallo de
+  persistencia.
+- Usa `--max-segment-chars` para cambiar el tamaño de los fragmentos.
+
+La base de datos es un archivo SQLite normal (WAL) que puedes inspeccionar con
+cualquier cliente; el esquema lleva `user_version`. Un build más antiguo se
+niega a abrir una base con esquema más nuevo.
+
 ## Configuración
 
 Precedencia: flags de CLI > variables de entorno `SONOVIA_*` > `sonovia.toml` >
@@ -128,6 +160,7 @@ detrás de un trait para poder añadir Piper o Kokoro más adelante.
 - `docs/decisions/0001-tts-extraction.md`: por qué se extrajo el TTS así.
 - `docs/decisions/0002-document-parsing.md`: librerías EPUB/PDF y modelo de
   capítulos.
+- `docs/decisions/0003-persistence.md`: SQLite, reanudación y concurrencia.
 
 ## Licencia
 

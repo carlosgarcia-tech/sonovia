@@ -127,82 +127,20 @@ fn respell_mode(profile: TextProfile) -> RespellMode {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-    use std::time::Duration;
-
-    use async_trait::async_trait;
-    use sonovia_domain::{AudioFormat, BoundaryEvent, BoundaryKind, TtsOptions};
+    use sonovia_domain::{AudioFormat, BoundaryKind};
+    use sonovia_test_support::FakeTtsEngine;
 
     use super::*;
 
-    #[derive(Debug, Clone, PartialEq)]
-    struct Call {
-        text: String,
-        voice: String,
-        format: AudioFormat,
-        boundary: BoundaryKind,
-    }
-
-    struct FakeEngine {
-        calls: Mutex<Vec<Call>>,
+    fn build(
+        config: SynthesisConfig,
         fail_english: bool,
-    }
-
-    impl FakeEngine {
-        fn new(fail_english: bool) -> Self {
-            Self {
-                calls: Mutex::new(Vec::new()),
-                fail_english,
-            }
-        }
-
-        fn calls(&self) -> Vec<Call> {
-            self.calls
-                .lock()
-                .expect("test mutex is not poisoned")
-                .clone()
-        }
-    }
-
-    #[async_trait]
-    impl TtsEngine for FakeEngine {
-        async fn synthesize(&self, text: &str, options: &TtsOptions) -> TtsResult<AudioOutput> {
-            self.calls
-                .lock()
-                .expect("test mutex is not poisoned")
-                .push(Call {
-                    text: text.to_owned(),
-                    voice: options.voice.as_str().to_owned(),
-                    format: options.format,
-                    boundary: options.boundary,
-                });
-
-            if self.fail_english && options.voice.as_str().starts_with("en-") {
-                return Err(TtsError::Network("offline".to_owned()));
-            }
-
-            Ok(AudioOutput {
-                audio: vec![1, 2, 3],
-                boundaries: vec![BoundaryEvent {
-                    kind: BoundaryKind::Sentence,
-                    offset: Duration::ZERO,
-                    duration: Duration::from_millis(500),
-                    text: "fragment".to_owned(),
-                }],
-            })
-        }
-
-        fn engine_name(&self) -> &'static str {
-            "fake"
-        }
-
-        fn supported_languages(&self) -> &'static [Language] {
-            &[Language::Spanish, Language::English]
-        }
-    }
-
-    fn build(config: SynthesisConfig, fail_english: bool) -> (Arc<FakeEngine>, SpeechSynthesizer) {
-        let engine = Arc::new(FakeEngine::new(fail_english));
+    ) -> (Arc<FakeTtsEngine>, SpeechSynthesizer) {
+        let engine = Arc::new(if fail_english {
+            FakeTtsEngine::failing_english()
+        } else {
+            FakeTtsEngine::new()
+        });
         let synthesizer = SpeechSynthesizer::new(engine.clone(), config)
             .expect("test configuration must be valid");
         (engine, synthesizer)
@@ -371,7 +309,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_configuration_at_construction() {
-        let engine = Arc::new(FakeEngine::new(false));
+        let engine = Arc::new(FakeTtsEngine::new());
         let config = SynthesisConfig {
             rate: "fast".to_owned(),
             ..SynthesisConfig::default()

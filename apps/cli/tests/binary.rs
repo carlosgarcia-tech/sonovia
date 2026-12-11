@@ -59,6 +59,7 @@ fn help_exits_successfully() {
     assert!(stdout.contains("tts"), "help was: {stdout}");
     assert!(stdout.contains("inspect"), "help was: {stdout}");
     assert!(stdout.contains("extract"), "help was: {stdout}");
+    assert!(stdout.contains("render"), "help was: {stdout}");
 }
 
 #[test]
@@ -252,4 +253,64 @@ fn missing_document_exits_with_the_io_code() {
     assert_eq!(output.status.code(), Some(7));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("E_IO"), "stderr was: {stderr}");
+}
+
+#[test]
+fn render_rejects_invalid_concurrency_before_any_request() {
+    let (directory, path) = epub_fixture();
+    let store = directory.path().join("library.db");
+
+    let output = sonovia()
+        .args([
+            "render",
+            "--input",
+            path.to_str().expect("utf-8 path"),
+            "--chapter",
+            "1",
+            "--store",
+            store.to_str().expect("utf-8 path"),
+            "--concurrency",
+            "0",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+
+    assert_eq!(output.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E_CONFIG"), "stderr was: {stderr}");
+    assert!(
+        output.stdout.is_empty(),
+        "render must not print JSON on error"
+    );
+    assert!(
+        !store.exists(),
+        "invalid flags must be rejected before creating the store"
+    );
+}
+
+#[test]
+fn render_missing_document_exits_with_the_io_code() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("absent.epub");
+    let store = directory.path().join("library.db");
+
+    let output = sonovia()
+        .args([
+            "render",
+            "--input",
+            path.to_str().expect("utf-8 path"),
+            "--chapter",
+            "1",
+            "--store",
+            store.to_str().expect("utf-8 path"),
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+
+    assert_eq!(output.status.code(), Some(7));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E_IO"), "stderr was: {stderr}");
+    assert!(output.stdout.is_empty());
 }

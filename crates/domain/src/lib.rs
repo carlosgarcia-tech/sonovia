@@ -20,6 +20,8 @@ mod document_error;
 mod engine;
 mod error;
 mod language;
+mod store;
+mod store_error;
 mod text;
 
 pub use audio::{AudioFormat, AudioOutput, BoundaryEvent, BoundaryKind};
@@ -30,4 +32,9 @@ pub use document_error::{DocumentError, DocumentResult};
 pub use engine::{TtsEngine, TtsOptions, VoiceId};
 pub use error::{TtsError, TtsResult};
 pub use language::Language;
+pub use store::{
+    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, FragmentId, FragmentRecord,
+    FragmentState,
+};
+pub use store_error::{StoreError, StoreResult};
 pub use text::TextProfile;
