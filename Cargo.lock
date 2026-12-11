@@ -1414,6 +1414,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sonovia-application"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "sonovia-domain",
+ "sonovia-text",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sonovia-domain"
 version = "0.1.0"
 dependencies = [
