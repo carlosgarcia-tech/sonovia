@@ -21,6 +21,13 @@ apps/cli
  │    └── sonovia-domain
  └── sonovia-audio
       └── sonovia-domain
+
+apps/desktop/src-tauri   (workspace propio, excluido del raíz)
+ ├── sonovia-application
+ ├── sonovia-audio
+ ├── sonovia-persistence
+ ├── sonovia-tts
+ └── sonovia-domain
 ```
 
 `sonovia-test-support` solo existe como dependencia de desarrollo: construye
@@ -40,6 +47,9 @@ Reglas que se cumplen:
 - `sonovia-application` orquesta texto, documentos, un `TtsEngine` inyectado y
   un `AudiobookStore` inyectado.
 - `apps/cli` compone todo; no contiene reglas de negocio.
+- `apps/desktop/src-tauri` es un shell fino: valida rutas, invoca los casos de
+  uso y expone IPC. Su workspace es independiente para no exigir GTK/WebKit al
+  resto del proyecto.
 - No hay ciclos.
 
 ## Crates
@@ -61,8 +71,9 @@ Contratos puros:
 - Persistencia: `AudiobookStore`, identificadores opacos (`BookId`,
   `ChapterId`, `FragmentId`), `FragmentState`, registros y `StoreError` con
   códigos estables (`E_STORE_*`).
-- Lectura y reproducción: `LibraryStore` (`ChapterMeta`), `PlaybackStore`
-  (`PlaybackPosition`) y `AudioAssembler` (`AudioFragment`, `AssembledAudio`).
+- Lectura y reproducción: `LibraryStore` (`ChapterMeta`, listado de libros),
+  `PlaybackStore` (`PlaybackPosition { position_ms }`) y `AudioAssembler`
+  (`AudioFragment`, `AssembledAudio`).
 - `AudioError` con códigos estables (`E_AUDIO_*`).
 
 ### `sonovia-text`
@@ -120,7 +131,11 @@ Contratos puros:
 - Guarda el audio y la duración del fragmento validado para reanudar sin red.
 - Esquema v2 añade `playback_positions` (una marca por capítulo); las bases v1
   se migran al abrirse sin perder filas.
-- `LibraryStore` expone búsqueda por ruta y capítulos sin cargar su texto.
+- Esquema v3 cambia la marca a `position_ms` (tiempo dentro del MP3 del
+  capítulo); la migración v2→v3 suma las duraciones de los fragmentos previos y
+  su offset, y reinicia a 0 solo cuando falta una duración.
+- `LibraryStore` expone búsqueda por ruta, listado de libros y capítulos sin
+  cargar su texto.
 
 ### `sonovia-audio`
 
@@ -145,11 +160,17 @@ Contratos puros:
   validados y sintetiza el resto con un `JoinSet` acotado por
   `RenderConfig::concurrency`. Un fallo de un fragmento se registra y no aborta
   el resto; los intentos se controlan entre ejecuciones.
+- `render_document_chapter`: importa, persiste y renderiza en una sola llamada;
+  CLI y GUI comparten la orquestación para que no diverjan.
 - `RenderReport`: total, ya validados, nuevos y fallidos.
 - `assemble_book`: recorre los capítulos, salta los incompletos y escribe un MP3
   por capítulo más `manifest.json`. Compara la duración esperada con la medida.
 - `AssemblyManifest` (`schema_version: 1`) con libro, capítulos, omitidos y
   tolerancia.
+- Módulo `player`: vista de biblioteca, playlist desde el manifiesto, validación
+  de nombres de archivo, directorio estable por libro (`slug` + hash FNV-1a) y
+  lectura/escritura de marcas de reanudación. El manifiesto debe pertenecer al
+  mismo libro y ningún nombre puede escapar del directorio de salida.
 
 ### `apps/cli`
 
@@ -169,6 +190,22 @@ Contratos puros:
 - Códigos de salida estables.
 - Logs siempre a **stderr**; el audio, el JSON y el texto nunca se mezclan en
   stdout.
+
+### `apps/desktop`
+
+- `src-tauri`: shell Tauri con estado compartido (`SqliteStore`,
+  `SpeechSynthesizer`, raíz de audio). Comandos: listar biblioteca, inspeccionar
+  libro, renderizar capítulo, ensamblar, cargar libro y guardar/borrar la
+  marca. Las rutas se canonicalizan antes de tocar la base y los errores
+  conservan su código `E_*`.
+- El protocolo `asset` se habilita por archivo de capítulo con `allow_file`; no
+  se autoriza el directorio completo.
+- `src`: frontend TypeScript sin framework. Un único cliente IPC tipado, vistas
+  construidas con `textContent` (sin `innerHTML`) y reproductor `<audio>` que
+  reanuda desde `resume_ms`, guarda cada 5 s y al pausar, y borra la marca al
+  terminar.
+- El backend en memoria de Playwright solo se carga en desarrollo con
+  `?mock=1`; el build de producción no lo incluye.
 
 ## Flujo de importación
 
@@ -241,6 +278,22 @@ medida viene del archivo producido. La diferencia se compara con
 `--tolerance-ms`. Un capítulo omitido no detiene a los demás y queda visible en
 el manifiesto.
 
+## Flujo de reproducción
+
+```
+biblioteca
+  → LibraryStore.books()
+  → por libro: output_root/<slug>-<hash>/manifest.json
+       → BookView + ChapterTrack (ruta absoluta, duración, marca)
+  → clic en un capítulo disponible
+       → asset scope: allow_file(ruta)
+       → <audio src=asset://...>
+       → loadedmetadata: seek a position_ms (acotado 1 s antes del final)
+       → timeupdate: guardar cada 5 s
+       → pause/visibilitychange: guardar
+       → ended: borrar la marca
+```
+
 ## Configuración
 
 Precedencia:
@@ -266,6 +319,8 @@ en silencio.
 | `7` | Error de lectura/escritura local |
 | `8` | Libro no importable: formato, cifrado, parser, vacío o capítulo inexistente |
 | `9` | Error de persistencia: apertura, esquema o escritura de la base |
+| `10` | FFmpeg/ffprobe ausente o fallido |
+| `11` | Libro no renderizado o sin capítulos ensamblables |
 
 Los códigos de error internos (`E_CONFIG`, `E_NETWORK`, ...) se imprimen en
 stderr junto al mensaje.
@@ -279,8 +334,11 @@ stderr junto al mensaje.
 - La detección de capítulos no usa heurísticas de tamaño de fuente ni análisis
   de diseño: EPUB depende de su índice y PDF de sus marcadores, con respaldo de
   página/sección.
-- Aún no hay reproducción integrada ni GUI. La importación tampoco convierte el
-  libro completo: se extrae, renderiza y ensambla lo que el usuario pida.
+- La importación no convierte el libro completo: se extrae, renderiza y ensambla
+  lo que el usuario pida. La GUI no ofrece una cola global de capítulos.
 - `assemble` escribe un MP3 por capítulo, no un archivo único para todo el libro.
 - La base de datos guarda fragmentos de un capítulo a la vez; no hay una cola
   global de capítulos.
+- La reproducción es por capítulo y no encadena el siguiente automáticamente.
+- El shell no se empaqueta como instalador en esta etapa; se ejecuta con
+  `npm run tauri dev` o el binario de desarrollo compilado.
