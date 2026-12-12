@@ -4175,7 +4175,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-application"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4189,7 +4189,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-audio"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "sonovia-domain",
@@ -4199,7 +4199,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-desktop"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "sonovia-application",
@@ -4217,7 +4217,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-document"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "pdf-extract",
  "quick-xml",
@@ -4227,7 +4227,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-domain"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "thiserror 2.0.21",
@@ -4235,7 +4235,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-persistence"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "rusqlite",
  "serde_json",
@@ -4244,7 +4244,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-text"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "regex",
  "sonovia-domain",
@@ -4253,7 +4253,7 @@ dependencies = [
 
 [[package]]
 name = "sonovia-tts"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "edge-tts-rust",

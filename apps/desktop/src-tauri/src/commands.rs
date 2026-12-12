@@ -3,7 +3,7 @@
 //! Every command validates its input and delegates to `sonovia-application`.
 //! The shell contains no synthesis, assembly or persistence rules of its own.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use sonovia_application::{
@@ -265,8 +265,8 @@ fn allow_tracks(app: &AppHandle, books: &[BookView]) {
 }
 
 fn canonical_file(path: &str) -> Result<PathBuf, CommandError> {
-    let canonical =
-        std::fs::canonicalize(path).map_err(|error| CommandError::io("open book", error))?;
+    let canonical = sonovia_application::paths::canonicalize(Path::new(path))
+        .map_err(|error| CommandError::io("open book", error))?;
     if !canonical.is_file() {
         return Err(CommandError::new(
             "E_DOC_FORMAT",
@@ -282,13 +282,16 @@ mod tests {
 
     #[test]
     fn rejects_a_missing_file_before_parsing() {
-        let error = canonical_file("/definitely/missing/book.epub").expect_err("missing");
+        let directory = tempfile::tempdir().expect("temp dir");
+        let missing = directory.path().join("missing.epub");
+        let error = canonical_file(&missing.to_string_lossy()).expect_err("missing");
         assert_eq!(error.code, "E_IO");
     }
 
     #[test]
     fn rejects_a_directory() {
-        let error = canonical_file("/tmp").expect_err("directory");
+        let directory = tempfile::tempdir().expect("temp dir");
+        let error = canonical_file(&directory.path().to_string_lossy()).expect_err("directory");
         assert_eq!(error.code, "E_DOC_FORMAT");
     }
 }

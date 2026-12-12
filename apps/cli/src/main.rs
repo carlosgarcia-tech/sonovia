@@ -284,7 +284,7 @@ fn update_position(
 }
 
 fn canonical_input(input: &Path) -> Result<String, DocumentError> {
-    std::fs::canonicalize(input)
+    sonovia_application::paths::canonicalize(input)
         .map(|path| path.to_string_lossy().into_owned())
         .map_err(DocumentError::Io)
 }

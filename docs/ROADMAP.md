@@ -56,6 +56,22 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
 - Pruebas Rust de playlist, rutas del manifiesto y migración v2→v3.
 - Pruebas de interfaz con Vitest y Playwright sobre un backend en memoria.
 
+## Etapa 6 — Soporte multiplataforma y distribución (completada)
+
+- Auditoría de dependencias y código que impedían compilar o funcionar fuera de
+  Linux.
+- Rutas canónicas sin prefijo verbatim de Windows, guardadas de forma portable.
+- Lista `concat` de FFmpeg con separadores `/` para unidades, UNC y rutas
+  verbatim de Windows.
+- Pruebas de proceso de audio multiplataforma con *examples* de Cargo.
+- Icono `icon.ico` y configuración de empaquetado Windows.
+- CI con matrices Linux + Windows para el núcleo y el shell Tauri.
+- Construcción de DEB, RPM, AppImage, NSIS y MSI en cada Pull Request.
+- Workflow de release por tag que repite pruebas y crea un *draft release* con
+  los cinco instaladores.
+- ADR `0006-multiplatform.md` con las diferencias WebKitGTK/WebView2, FFmpeg,
+  GStreamer y la estrategia de Flatpak.
+
 ## Fuera de alcance por ahora
 
 - OCR de libros escaneados.
@@ -64,3 +80,7 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
 - Microservicios o despliegue distribuido.
 - Motores TTS locales (Piper/Kokoro) como obligatorios; la arquitectura ya los
   permite.
+- Flatpak: requiere manifiesto, runtime y acceso a archivos por portales.
+- Firma de código y notarización de los instaladores.
+- macOS.
+

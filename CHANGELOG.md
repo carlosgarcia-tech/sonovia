@@ -2,6 +2,37 @@
 
 Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-11
+
+### Added
+
+- Soporte multiplataforma para Linux (Ubuntu, Debian, Fedora, openSUSE, Arch) y
+  Windows 10/11 x86_64 con el mismo frontend y backend.
+- `sonovia_application::paths::canonicalize`: rutas canónicas sin el prefijo
+  verbatim de Windows, portables en SQLite y en la interfaz.
+- Lista `concat` de FFmpeg con separadores `/` para unidades, UNC y rutas
+  verbatim; conserva barras invertidas legítimas en nombres Unix.
+- Pruebas de proceso de audio con *examples* de Cargo, ejecutables en Linux y
+  Windows sin scripts de shell.
+- Icono `icon.ico` para recursos e instaladores de Windows.
+- Instaladores DEB, RPM, AppImage, NSIS y MSI; el AppImage incluye GStreamer y
+  el DEB declara FFmpeg y los plugins de MP3.
+- CI con matrices Linux + Windows para el núcleo y el shell Tauri, job de
+  empaquetado en Pull Requests y workflow de release por tag con *draft
+  release*.
+- ADR `0006-multiplatform.md`.
+
+### Changed
+
+- La configuración de empaquetado Tauri activa los bundles y añade metadatos,
+  dependencias Linux y bootstrapper de WebView2.
+- Los artefactos Linux se compilan en Ubuntu 22.04 para conservar glibc 2.35.
+- Versión del workspace y del escritorio a `0.6.0`.
+
+### Pending
+
+- Flatpak, firma de código y pruebas manuales en Windows.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added
