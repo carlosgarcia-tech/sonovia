@@ -2,7 +2,7 @@
 //!
 //! It records every call and can return a fixed duration, which lets the
 //! application tests check manifests, tolerances and skip rules without
-//! invoking FFmpeg.
+//! parsing real audio.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -38,7 +38,7 @@ impl FakeAudioAssembler {
         }
     }
 
-    /// Makes every assembly call fail with a process error.
+    /// Makes every assembly call fail with an I/O error.
     pub fn failing(mut self) -> Self {
         self.fail = true;
         self
@@ -68,10 +68,9 @@ impl AudioAssembler for FakeAudioAssembler {
                 output: output.to_path_buf(),
             });
         if self.fail {
-            return Err(AudioError::Process {
-                tool: "fake".to_owned(),
-                status: Some(1),
-                stderr: "fake assembly failure".to_owned(),
+            return Err(AudioError::Io {
+                context: "fake assembly",
+                reason: "fake assembly failure".to_owned(),
             });
         }
         tokio::fs::write(output, vec![0u8; usize::try_from(self.bytes).unwrap_or(0)])
@@ -84,9 +83,5 @@ impl AudioAssembler for FakeAudioAssembler {
             bytes: self.bytes,
             duration_ms: self.duration_ms,
         })
-    }
-
-    async fn probe_duration(&self, _path: &Path) -> AudioResult<u64> {
-        Ok(self.duration_ms)
     }
 }

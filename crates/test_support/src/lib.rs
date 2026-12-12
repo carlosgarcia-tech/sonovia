@@ -11,8 +11,12 @@ use std::path::Path;
 
 mod audio;
 mod engine;
+mod mp3;
 pub use audio::{AssemblyCall, FakeAudioAssembler};
 pub use engine::{FakeTtsEngine, RecordedCall};
+pub use mp3::{
+    mp3_duration_ms, mp3_frames, FRAME_BYTES, FRAME_DURATION_MS, SAMPLES_PER_FRAME, SAMPLE_RATE,
+};
 
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, text_string, Bookmark, Document, Object, Stream};

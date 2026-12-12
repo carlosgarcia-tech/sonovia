@@ -69,8 +69,21 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
 - Construcción de DEB, RPM, AppImage, NSIS y MSI en cada Pull Request.
 - Workflow de release por tag que repite pruebas y crea un *draft release* con
   los cinco instaladores.
-- ADR `0006-multiplatform.md` con las diferencias WebKitGTK/WebView2, FFmpeg,
-  GStreamer y la estrategia de Flatpak.
+- ADR `0006-multiplatform.md` con las diferencias WebKitGTK/WebView2, GStreamer
+  y la estrategia de Flatpak.
+
+## Etapa 7 — Ensamblado nativo (completada)
+
+- `Mp3Assembler` en Rust puro: une tramas MPEG Layer III y calcula la duración
+  sin `ffmpeg` ni `ffprobe`.
+- Validación completa de los fragmentos antes de escribir y errores tipados
+  (`E_AUDIO_FORMAT`).
+- Eliminación de la dependencia `ffmpeg` del DEB y de las variables
+  `SONOVIA_FFMPEG`/`SONOVIA_FFPROBE`.
+- Instaladores de Windows y AppImage funcionan sin instalar nada aparte.
+- Pruebas con fragmentos MP3 generados en código y verificación con audio real
+  de Edge TTS.
+- ADR `0007-native-mp3-assembly.md`.
 
 ## Fuera de alcance por ahora
 

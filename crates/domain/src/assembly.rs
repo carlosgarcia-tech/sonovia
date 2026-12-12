@@ -1,7 +1,7 @@
 //! Contracts for assembling validated fragments into a chapter file.
 //!
-//! The domain states *what* an assembler must do; the concrete process or
-//! library (FFmpeg today) lives in `sonovia-audio`.
+//! The domain states *what* an assembler must do; the concrete implementation
+//! lives in `sonovia-audio`.
 
 use std::path::Path;
 
@@ -28,7 +28,7 @@ pub struct AssembledAudio {
 /// Concatenates fragments and measures the produced audio.
 ///
 /// Implementations must be safe to share across threads. Assembly is
-/// asynchronous because the external process waits on the filesystem.
+/// asynchronous because writing the chapter touches the filesystem.
 #[async_trait]
 pub trait AudioAssembler: Send + Sync {
     /// Joins `fragments` in order and writes an MP3 file at `output`.
@@ -36,20 +36,14 @@ pub trait AudioAssembler: Send + Sync {
     /// # Errors
     ///
     /// Returns [`AudioError::NoFragments`] or [`AudioError::EmptyFragment`]
-    /// for invalid input, and a typed error when the tool is missing, fails
-    /// or the output cannot be written.
+    /// for invalid input, [`AudioError::Format`] when a fragment is not a
+    /// usable MP3 stream, and [`AudioError::Io`] when the output cannot be
+    /// written.
     async fn assemble(
         &self,
         fragments: &[AudioFragment],
         output: &Path,
     ) -> AudioResult<AssembledAudio>;
-
-    /// Reads the duration of an existing audio file in milliseconds.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AudioError::Probe`] when the duration cannot be obtained.
-    async fn probe_duration(&self, path: &Path) -> AudioResult<u64>;
 }
 
 /// Failure produced while assembling or probing audio.
@@ -66,32 +60,12 @@ pub enum AudioError {
         index: usize,
     },
 
-    /// The external tool is not installed or not executable.
-    #[error("audio tool {tool} is unavailable: {reason}")]
-    Unavailable {
-        /// Tool name, for example `ffmpeg`.
-        tool: String,
-        /// Underlying process or OS explanation.
-        reason: String,
-    },
-
-    /// The external tool exited with a non-zero status.
-    #[error("audio tool {tool} failed with status {status:?}: {stderr}")]
-    Process {
-        /// Tool name, for example `ffmpeg`.
-        tool: String,
-        /// Exit status, when the process produced one.
-        status: Option<i32>,
-        /// Captured standard error, trimmed.
-        stderr: String,
-    },
-
-    /// The produced file did not report a usable duration.
-    #[error("could not probe duration of {path}: {reason}")]
-    Probe {
-        /// File whose duration was requested.
-        path: String,
-        /// Explanation, for example unparsable output.
+    /// A fragment is not a usable MP3 stream.
+    #[error("fragment {index} is not a usable MP3 stream: {reason}")]
+    Format {
+        /// Index of the offending fragment.
+        index: usize,
+        /// Explanation, for example an invalid frame at a byte offset.
         reason: String,
     },
 
@@ -111,9 +85,7 @@ impl AudioError {
         match self {
             Self::NoFragments => "E_AUDIO_EMPTY",
             Self::EmptyFragment { .. } => "E_AUDIO_FRAGMENT",
-            Self::Unavailable { .. } => "E_AUDIO_UNAVAILABLE",
-            Self::Process { .. } => "E_AUDIO_PROCESS",
-            Self::Probe { .. } => "E_AUDIO_PROBE",
+            Self::Format { .. } => "E_AUDIO_FORMAT",
             Self::Io { .. } => "E_AUDIO_IO",
         }
     }
@@ -134,29 +106,12 @@ mod tests {
             "E_AUDIO_FRAGMENT"
         );
         assert_eq!(
-            AudioError::Unavailable {
-                tool: "ffmpeg".to_owned(),
-                reason: "missing".to_owned(),
+            AudioError::Format {
+                index: 1,
+                reason: "invalid frame".to_owned(),
             }
             .code(),
-            "E_AUDIO_UNAVAILABLE"
-        );
-        assert_eq!(
-            AudioError::Process {
-                tool: "ffprobe".to_owned(),
-                status: Some(1),
-                stderr: "boom".to_owned(),
-            }
-            .code(),
-            "E_AUDIO_PROCESS"
-        );
-        assert_eq!(
-            AudioError::Probe {
-                path: "a.mp3".to_owned(),
-                reason: "nan".to_owned(),
-            }
-            .code(),
-            "E_AUDIO_PROBE"
+            "E_AUDIO_FORMAT"
         );
         assert_eq!(
             AudioError::Io {

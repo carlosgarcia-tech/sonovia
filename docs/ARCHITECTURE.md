@@ -43,7 +43,8 @@ Reglas que se cumplen:
   `lopdf` y `quick-xml`.
 - `sonovia-tts` es el **único** crate que conoce `edge-tts-rust`.
 - `sonovia-persistence` es el **único** crate que conoce SQL y `rusqlite`.
-- `sonovia-audio` es el **único** crate que conoce FFmpeg y `ffprobe`.
+- `sonovia-audio` es el **único** crate que conoce el formato MP3 y su
+  ensamblado.
 - `sonovia-application` orquesta texto, documentos, un `TtsEngine` inyectado y
   un `AudiobookStore` inyectado.
 - `apps/cli` compone todo; no contiene reglas de negocio.
@@ -139,15 +140,15 @@ Contratos puros:
 
 ### `sonovia-audio`
 
-- `FfmpegAudio`: invoca `ffmpeg` y `ffprobe` como procesos externos, sin shell,
-  con argumentos en vector y `stdin` cerrado.
-- Escribe los fragmentos en un directorio temporal, genera la lista `concat` y
-  une con `-c copy`; después mide el archivo con `ffprobe`.
-- La lista `concat` usa `/` como separador en todas las plataformas; en Windows
-  convierte unidades, rutas UNC y rutas verbatim a esa forma.
-- `SONOVIA_FFMPEG` y `SONOVIA_FFPROBE` permiten usar otros binarios.
-- Errores tipados: herramienta ausente, proceso fallido, sonda inválida,
-  fragmento vacío y E/S.
+- `Mp3Assembler`: une las tramas MPEG Layer III de cada fragmento y calcula la
+  duración sumando las muestras que declara cada cabecera.
+- Antes de escribir, valida todos los fragmentos para que uno inválido no deje
+  un capítulo a medias; descarta etiquetas ID3v2 e ID3v1.
+- Rechaza cabeceras que no se pueden enmarcar (versión reservada, otra capa,
+  bitrate libre o inválido, frecuencia inválida) con `AudioError::Format`.
+- No invoca procesos externos, no usa red y produce el mismo archivo en Linux y
+  Windows.
+- Errores tipados: sin fragmentos, fragmento vacío, formato inválido y E/S.
 
 ### `sonovia-application`
 
@@ -188,8 +189,8 @@ Contratos puros:
   canalizarse a `sonovia tts`.
 - `sonovia render`: importa el capítulo, lo persiste en SQLite y sintetiza sus
   fragmentos con reanudación; salida JSON versionada (`schema_version: 1`).
-- `sonovia assemble`: ensambla los capítulos validados con FFmpeg, escribe un MP3
-  por capítulo y `manifest.json`.
+- `sonovia assemble`: ensambla los capítulos validados de forma nativa, escribe
+  un MP3 por capítulo y `manifest.json`.
 - `sonovia progress`: consulta, guarda o borra la marca de reanudación de un
   capítulo; salida JSON versionada.
 - Configuración con precedencia explícita, compartida entre `tts` y `render`.
@@ -219,7 +220,7 @@ Contratos puros:
   `?mock=1`; el build de producción no lo incluye.
 - Empaquetado: DEB/RPM/AppImage en Linux y NSIS/MSI en Windows, con iconos PNG e
   ICO. En Linux el AppImage incluye GStreamer (`bundleMediaFramework`) y el DEB
-  declara FFmpeg y los plugins necesarios para reproducir MP3.
+  declara los plugins necesarios para reproducir MP3.
 
 ## Flujo de importación
 
@@ -281,8 +282,8 @@ libro + store
        fragments() + audio()
        ├── incompleto → skipped(reason)
        └── validado   → AudioAssembler.assemble()
-                         → ffmpeg concat -c copy
-                         → ffprobe (duración medida)
+                         → Mp3Assembler (tramas concatenadas)
+                         → duración sumada de las cabeceras
                          → ManifestChapter
   → manifest.json (schema_version: 1)
 ```
@@ -332,10 +333,10 @@ Diferencias que el código no puede ocultar:
 - **Runtime**: WebView2 puede faltar en instalaciones antiguas de Windows 10; el
   instalador NSIS/MSI descarga el bootstrapper oficial. Linux exige WebKitGTK
   4.1.
-- **FFmpeg**: es un proceso externo en las dos plataformas. El DEB lo declara;
-  en Windows, Fedora, openSUSE y Arch se instala aparte.
+- **Audio**: el ensamblado es Rust puro en las dos plataformas; no hay binarios
+  externos ni diferencias de comportamiento.
 - **Rutas**: Windows entrega rutas verbatim al canonicalizar; se normalizan antes
-  de guardarlas. La lista de FFmpeg siempre usa `/`.
+  de guardarlas. Las rutas de audio se construyen con `Path`/`PathBuf`.
 - **Empaquetado**: los artefactos Linux se compilan en Ubuntu 22.04 (glibc 2.35)
   para conservar compatibilidad; Windows usa NSIS y MSI.
 
@@ -354,8 +355,7 @@ Precedencia:
 
 El archivo rechaza claves desconocidas para que un error de tipeo no se ignore
 en silencio. La GUI no lee `sonovia.toml`: usa `SynthesisConfig::default()` y
-guarda sus datos en el directorio de aplicación de Tauri. `SONOVIA_FFMPEG` y
-`SONOVIA_FFPROBE` se leen del entorno en las dos plataformas.
+guarda sus datos en el directorio de aplicación de Tauri.
 
 ## Errores y códigos de salida
 
@@ -370,7 +370,7 @@ guarda sus datos en el directorio de aplicación de Tauri. `SONOVIA_FFMPEG` y
 | `7` | Error de lectura/escritura local |
 | `8` | Libro no importable: formato, cifrado, parser, vacío o capítulo inexistente |
 | `9` | Error de persistencia: apertura, esquema o escritura de la base |
-| `10` | FFmpeg/ffprobe ausente o fallido |
+| `10` | Fragmento de audio inválido o fallo al escribir el MP3 |
 | `11` | Libro no renderizado o sin capítulos ensamblables |
 
 Los códigos de error internos (`E_CONFIG`, `E_NETWORK`, ...) se imprimen en
@@ -396,5 +396,5 @@ stderr junto al mensaje.
 - Windows se compila y prueba en CI, pero no se ha ejecutado manualmente en un
   equipo Windows en esta etapa.
 - Flatpak queda pendiente por el sandbox y el acceso a archivos por portales.
-- FFmpeg no se distribuye dentro de la app: se instala aparte o se apunta con
-  `SONOVIA_FFMPEG`/`SONOVIA_FFPROBE`.
+- El ensamblado asume que los fragmentos son MP3 de Edge TTS con tramas MPEG
+  Layer III; otro formato se rechaza con `E_AUDIO_FORMAT`.

@@ -1,10 +1,10 @@
 //! Audio assembly adapters for Sonovia.
 //!
-//! The crate wraps external FFmpeg binaries behind the domain
-//! [`sonovia_domain::AudioAssembler`] trait. Using the system tools keeps the
-//! build free of native development packages and avoids shelling out through a
-//! shell: arguments are passed as a program and a vector.
+//! An MP3 file is a sequence of self-describing MPEG frames, so the crate joins
+//! validated fragments natively instead of invoking an external muxer. That
+//! keeps assembly offline, deterministic and identical on every platform, and
+//! removes the FFmpeg runtime dependency from the app and the CLI.
 
-mod ffmpeg;
+mod mp3;
 
-pub use ffmpeg::FfmpegAudio;
+pub use mp3::Mp3Assembler;

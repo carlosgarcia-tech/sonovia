@@ -11,7 +11,7 @@ use sonovia_application::{
     library_view as build_library, render_document_chapter as run_render, save_position,
     AssemblyJob, AssemblyManifest, BookView, DocumentRenderJob, RenderConfig, DEFAULT_TOLERANCE_MS,
 };
-use sonovia_audio::FfmpegAudio;
+use sonovia_audio::Mp3Assembler;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::CommandError;
@@ -151,7 +151,7 @@ pub async fn render_chapter(
 /// # Errors
 ///
 /// Returns [`CommandError`] when the book was never rendered, the output
-/// directory cannot be created or FFmpeg fails.
+/// directory cannot be created or a fragment is not a valid MP3.
 #[tauri::command]
 pub async fn assemble_book(
     book_path: String,
@@ -162,7 +162,7 @@ pub async fn assemble_book(
     let output_dir = book_output_dir(&state.output_root, &book_path);
     std::fs::create_dir_all(&output_dir)
         .map_err(|error| CommandError::io("create output directory", error))?;
-    let assembler = FfmpegAudio::from_env();
+    let assembler = Mp3Assembler::new();
     let manifest: AssemblyManifest = run_assembly(AssemblyJob {
         library: state.store.as_ref(),
         store: state.store.as_ref(),
