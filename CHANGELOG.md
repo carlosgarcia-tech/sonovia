@@ -2,6 +2,35 @@
 
 Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-12
+
+### Added
+
+- `Mp3Assembler`: ensamblado nativo de capítulos en Rust que une las tramas
+  MPEG Layer III y calcula la duración desde las cabeceras.
+- `AudioError::Format` (`E_AUDIO_FORMAT`) para fragmentos que no son un MP3
+  válido, con el índice y el desplazamiento del problema.
+- Utilidades `sonovia-test-support::mp3_frames` y `mp3_duration_ms` para probar
+  el ensamblado con audio determinista.
+- ADR `0007-native-mp3-assembly.md`.
+
+### Changed
+
+- La CLI y la app de escritorio usan `Mp3Assembler`; ya no invocan `ffmpeg` ni
+  `ffprobe`.
+- La duración medida del manifiesto sale de las tramas unidas, no de una sonda
+  externa.
+- El DEB deja de declarar `ffmpeg`; solo mantiene los plugins de GStreamer.
+- La interfaz ya no menciona FFmpeg al ensamblar.
+- Versión del workspace y del escritorio a `0.7.0`.
+
+### Removed
+
+- `FfmpegAudio`, las variables `SONOVIA_FFMPEG`/`SONOVIA_FFPROBE` y los
+  *examples* de binarios falsos.
+- `AudioError::Unavailable`, `AudioError::Process` y `AudioError::Probe`, que
+  solo existían por los procesos externos.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added

@@ -1,9 +1,10 @@
 //! Offline checks of the real binary contract: exit codes and stream safety.
 
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use sonovia_test_support::{write_epub, EpubChapter, EpubSpec, EpubTocEntry};
+use sonovia_test_support::{
+    mp3_duration_ms, mp3_frames, write_epub, EpubChapter, EpubSpec, EpubTocEntry,
+};
 
 fn sonovia() -> Command {
     // `env_clear` keeps the checks deterministic when the developer machine has
@@ -374,51 +375,6 @@ fn progress_on_an_unrendered_book_exits_with_the_assembly_code() {
     assert!(output.stdout.is_empty());
 }
 
-/// Fake `ffmpeg` used by the CLI tests: writes a payload to its last argument.
-///
-/// The helper compiles a tiny Rust program with the same toolchain that runs
-/// the tests, so no shell script, executable bit or Unix-only API is needed on
-/// Windows.
-const FAKE_FFMPEG: &str = r#"
-use std::io;
-
-fn main() -> io::Result<()> {
-    let output = std::env::args_os()
-        .next_back()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing output path"))?;
-    std::fs::write(output, b"audio")
-}
-"#;
-
-/// Fake `ffprobe` used by the CLI tests: reports one second.
-const FAKE_FFPROBE: &str = r#"
-fn main() {
-    println!("1.0");
-}
-"#;
-
-fn build_tool(directory: &Path, name: &str, source: &str) -> PathBuf {
-    let source_path = directory.join(format!("{name}.rs"));
-    let output = directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    std::fs::write(&source_path, source).expect("fake tool source");
-
-    let status = Command::new("rustc")
-        .args(["--edition", "2021", "-o"])
-        .arg(&output)
-        .arg(&source_path)
-        .status()
-        .expect("rustc runs");
-    assert!(status.success(), "rustc failed to build {name}");
-    output
-}
-
-fn fake_audio_tools(directory: &Path) -> (PathBuf, PathBuf) {
-    (
-        build_tool(directory, "ffmpeg", FAKE_FFMPEG),
-        build_tool(directory, "ffprobe", FAKE_FFPROBE),
-    )
-}
-
 fn seed_rendered_chapter(store_path: &std::path::Path, book_path: &str) {
     use sonovia_domain::{AudiobookStore, BookRecord, ChapterRecord, DocumentFormat};
     use sonovia_persistence::SqliteStore;
@@ -444,10 +400,16 @@ fn seed_rendered_chapter(store_path: &std::path::Path, book_path: &str) {
     let fragments = store
         .sync_fragments(chapter_id, &["Uno.".to_owned(), "Dos.".to_owned()])
         .expect("fragments");
+    // Two fragments of 20 frames each: 480 ms per fragment, 960 ms total.
+    let frames_per_fragment = 20;
     for fragment in fragments {
         assert!(store.claim_fragment(fragment.id, 1).expect("claim"));
         store
-            .mark_validated(fragment.id, b"audio", Some(500))
+            .mark_validated(
+                fragment.id,
+                &mp3_frames(frames_per_fragment),
+                Some(mp3_duration_ms(frames_per_fragment)),
+            )
             .expect("validate");
     }
 }
@@ -464,7 +426,6 @@ fn assemble_writes_chapters_and_a_manifest() {
     let store = directory.path().join("library.db");
     seed_rendered_chapter(&store, &book_path);
     let output_dir = directory.path().join("audio");
-    let (ffmpeg, ffprobe) = fake_audio_tools(directory.path());
 
     let output = sonovia()
         .args([
@@ -476,8 +437,6 @@ fn assemble_writes_chapters_and_a_manifest() {
             "--output",
             output_dir.to_str().expect("utf-8 path"),
         ])
-        .env("SONOVIA_FFMPEG", &ffmpeg)
-        .env("SONOVIA_FFPROBE", &ffprobe)
         .stdin(Stdio::null())
         .output()
         .expect("binary runs");
@@ -492,8 +451,8 @@ fn assemble_writes_chapters_and_a_manifest() {
     assert_eq!(json["schema_version"], 1);
     assert_eq!(json["chapters"][0]["file"], "chapter-0001.mp3");
     assert_eq!(json["chapters"][0]["fragments"], 2);
-    assert_eq!(json["chapters"][0]["expected_ms"], 1_000);
-    assert_eq!(json["chapters"][0]["measured_ms"], 1_000);
+    assert_eq!(json["chapters"][0]["expected_ms"], 960);
+    assert_eq!(json["chapters"][0]["measured_ms"], 960);
     assert_eq!(json["chapters"][0]["within_tolerance"], true);
     assert_eq!(json["skipped"].as_array().expect("skipped").len(), 0);
     assert!(output_dir.join("chapter-0001.mp3").is_file());

@@ -211,7 +211,7 @@ export class App {
     if (!book || this.busy) {
       return;
     }
-    this.setBusy(true, "Ensamblando el audiolibro con FFmpeg…");
+    this.setBusy(true, "Ensamblando el audiolibro…");
     try {
       const summary = await this.backend.assembleBook(book.path);
       await this.refreshLibrary(book.path);

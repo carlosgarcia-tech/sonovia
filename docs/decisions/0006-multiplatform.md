@@ -1,8 +1,12 @@
 # ADR 0006 — Soporte multiplataforma y distribución
 
-- Estado: aceptado
+- Estado: aceptado (las referencias a FFmpeg quedan superadas por el ADR 0007)
 - Fecha: 2026-12-11
 - Etapa: 6
+
+> **Actualización (ADR 0007):** el ensamblado es ahora Rust puro, así que la
+> lista `concat`, `SONOVIA_FFMPEG`/`SONOVIA_FFPROBE` y la dependencia `ffmpeg`
+> del DEB ya no existen. El resto del ADR sigue vigente.
 
 ## Contexto
 

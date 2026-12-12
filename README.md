@@ -18,7 +18,7 @@ Incluye:
 - Casos de uso de síntesis, importación, render, ensamblado y reproducción
   (`sonovia-application`).
 - Persistencia SQLite con reanudación por fragmento (`sonovia-persistence`).
-- Ensamblado MP3 con FFmpeg y manifiesto versionado (`sonovia-audio`).
+- Ensamblado MP3 nativo y manifiesto versionado (`sonovia-audio`).
 - CLI `sonovia tts`, `sonovia inspect`, `sonovia extract`, `sonovia render`,
   `sonovia assemble` y `sonovia progress` (`apps/cli`).
 - App de escritorio Tauri con frontend TypeScript + Vite (`apps/desktop`):
@@ -31,19 +31,17 @@ Consulta `docs/ROADMAP.md`.
 
 | Plataforma | Requisitos | Instaladores |
 | --- | --- | --- |
-| Ubuntu 22.04+ / Debian 12+ | WebKitGTK 4.1, GStreamer, FFmpeg | DEB, AppImage |
-| Fedora / openSUSE / Arch | WebKitGTK 4.1, GStreamer, FFmpeg | RPM, AppImage |
-| Windows 10/11 x86_64 | WebView2 y FFmpeg | NSIS, MSI |
+| Ubuntu 22.04+ / Debian 12+ | WebKitGTK 4.1, GStreamer | DEB, AppImage |
+| Fedora / openSUSE / Arch | WebKitGTK 4.1, GStreamer | RPM, AppImage |
+| Windows 10/11 x86_64 | WebView2 | NSIS, MSI |
 
 La lógica de negocio es única: no hay ramas de dominio o aplicación por sistema
 operativo. Solo cambian el contenedor Tauri, el webview y el empaquetado. Los
 detalles y las diferencias entre WebKitGTK y WebView2 están en el ADR
 `docs/decisions/0006-multiplatform.md`.
 
-FFmpeg (`ffmpeg` y `ffprobe`) se instala aparte en todas las plataformas. El
-paquete DEB lo declara; en Windows, Fedora, openSUSE y Arch hay que instalarlo
-con el gestor del sistema o apuntar a un binario propio con `SONOVIA_FFMPEG` y
-`SONOVIA_FFPROBE`.
+El ensamblado de audio es nativo: la app une las tramas MP3 en Rust y no
+necesita FFmpeg ni ninguna otra herramienta externa en ninguna plataforma.
 
 ## Construir y probar
 
@@ -166,7 +164,7 @@ La base de datos es un archivo SQLite normal (WAL) que puedes inspeccionar con
 cualquier cliente; el esquema lleva `user_version`. Un build más antiguo se
 niega a abrir una base con esquema más nuevo.
 
-### Ensamblar capítulos con FFmpeg
+### Ensamblar capítulos
 
 ```bash
 # Une los fragmentos validados en capítulos independientes + manifest.json
@@ -178,15 +176,13 @@ cargo run -p sonovia-cli -- assemble \
 
 `assemble` recorre los capítulos renderizados del libro y escribe un MP3 por
 capítulo (`chapter-0001.mp3`, ...) más `manifest.json` con `schema_version: 1`.
-Requiere `ffmpeg` y `ffprobe` en `PATH`; puedes apuntar a otros binarios con
-`SONOVIA_FFMPEG` y `SONOVIA_FFPROBE`.
-
 - Solo se ensamblan capítulos con todos sus fragmentos `validated`. Los demás
   aparecen en `skipped` con el motivo, sin abortar el resto.
-- Cada capítulo incluye la duración esperada (suma de fragmentos), la medida con
-  `ffprobe`, la diferencia y si cae dentro de `--tolerance-ms` (1000 ms por
+- Cada capítulo incluye la duración esperada (suma de fragmentos), la medida al
+  unir las tramas MP3, la diferencia y si cae dentro de `--tolerance-ms` (1000 ms por
   defecto).
-- El código de salida `10` indica un fallo de FFmpeg y `11` que el libro no está
+- El código de salida `10` indica un fragmento de audio inválido o un fallo de
+escritura, y `11` que el libro no está
   renderizado o no tiene capítulos ensamblables.
 
 ### Marcas de posición
@@ -213,7 +209,7 @@ npm run tauri dev
 ```
 
 La app abre una ventana con la biblioteca persistida, permite importar un EPUB o
-PDF, renderizar capítulos, ensamblar con FFmpeg y reproducir con reanudación
+PDF, renderizar capítulos, ensamblar y reproducir con reanudación
 automática. Los datos viven en el directorio de datos de la aplicación
 (`sonovia.db` y `audio/<libro>-<hash>/`, un directorio por libro).
 
@@ -221,7 +217,7 @@ Requisitos en Linux (Ubuntu/Debian):
 
 ```bash
 sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
-  librsvg2-dev patchelf ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
+  librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
 ```
 
 En Fedora y openSUSE los paquetes se llaman `webkit2gtk4.1-devel`, `gtk3-devel`,
@@ -231,8 +227,7 @@ En Fedora y openSUSE los paquetes se llaman `webkit2gtk4.1-devel`, `gtk3-devel`,
 `webkit2gtk-4.1`, `gtk3`, `libsoup3`, `librsvg` y `gst-plugins-good`/
 `gst-plugins-ugly`.
 
-En Windows 10/11 hace falta Node 20+, Rust estable y FFmpeg en `PATH`
-(`winget install Gyan.FFmpeg` o `choco install ffmpeg`). WebView2 viene con
+En Windows 10/11 hace falta Node 20+ y Rust estable. WebView2 viene con
 Windows 10/11 modernos; el instalador descarga el bootstrapper oficial si falta.
 
 La compilación del shell se verifica en CI; `./scripts/check.sh` no la incluye
@@ -270,11 +265,13 @@ detrás de un trait para poder añadir Piper o Kokoro más adelante.
 - `docs/decisions/0002-document-parsing.md`: librerías EPUB/PDF y modelo de
   capítulos.
 - `docs/decisions/0003-persistence.md`: SQLite, reanudación y concurrencia.
-- `docs/decisions/0004-audio-assembly.md`: FFmpeg externo, manifiesto y
-  posiciones.
+- `docs/decisions/0004-audio-assembly.md`: manifiesto y posiciones (el
+  ensamblado con FFmpeg quedó reemplazado por el ADR 0007).
 - `docs/decisions/0005-desktop-player.md`: Tauri, esquema v3 y reproducción.
 - `docs/decisions/0006-multiplatform.md`: Linux/Windows, rutas portables,
-  WebKitGTK frente a WebView2, FFmpeg, CI y distribución.
+  WebKitGTK frente a WebView2, CI y distribución.
+- `docs/decisions/0007-native-mp3-assembly.md`: unión de tramas MP3 en Rust sin
+  FFmpeg.
 
 ## Licencia
 

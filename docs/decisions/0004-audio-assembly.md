@@ -1,7 +1,11 @@
 # ADR 0004 — Ensamblado con FFmpeg externo y marcas de posición
 
-- Estado: aceptado
+- Estado: reemplazado en parte por el ADR 0007
 - Fecha: 2026-12-11
+
+> **Actualización (ADR 0007):** el ensamblado ya no invoca FFmpeg; usa un
+> unificador MP3 nativo. Las secciones sobre FFmpeg quedan como contexto
+> histórico. El manifiesto y las marcas de posición siguen vigentes.
 
 ## Contexto
 

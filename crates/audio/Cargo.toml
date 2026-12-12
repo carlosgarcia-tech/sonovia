@@ -1,6 +1,6 @@
 [package]
 name = "sonovia-audio"
-description = "FFmpeg-backed assembly of validated audio fragments"
+description = "Native assembly of validated MP3 audio fragments"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,8 +14,9 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 sonovia-domain.workspace = true
-tempfile.workspace = true
-tokio = { workspace = true, features = ["process"] }
+tokio.workspace = true
 
 [dev-dependencies]
+sonovia-test-support = { path = "../test_support" }
+tempfile.workspace = true
 tokio.workspace = true

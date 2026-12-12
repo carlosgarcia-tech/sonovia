@@ -25,7 +25,7 @@ pub const IO: u8 = 7;
 pub const DOCUMENT: u8 = 8;
 /// The persistent store could not be read or written.
 pub const STORE: u8 = 9;
-/// FFmpeg or ffprobe is missing or failed.
+/// Audio assembly failed: invalid fragment or write error.
 pub const AUDIO: u8 = 10;
 /// The book has not been rendered or has no assembliable chapters.
 pub const ASSEMBLY: u8 = 11;

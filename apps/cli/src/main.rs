@@ -13,7 +13,7 @@ use sonovia_application::{
     assemble_book, render_document_chapter, AssemblyError, AssemblyJob, DocumentRenderJob,
     RenderConfig, RenderError, SpeechSynthesizer,
 };
-use sonovia_audio::FfmpegAudio;
+use sonovia_audio::Mp3Assembler;
 use sonovia_cli::cli::{
     AssembleArgs, Cli, Command, ExtractArgs, InspectArgs, ProgressArgs, RenderArgs, TtsArgs,
 };
@@ -189,7 +189,7 @@ async fn run_assemble(args: AssembleArgs) -> ExitCode {
         Ok(store) => store,
         Err(error) => return fail_assembly(&AssemblyError::Store(error)),
     };
-    let assembler = FfmpegAudio::from_env();
+    let assembler = Mp3Assembler::new();
     let job = AssemblyJob {
         library: &store,
         store: &store,
