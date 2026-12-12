@@ -1,0 +1,294 @@
+//! IPC commands exposed to the webview.
+//!
+//! Every command validates its input and delegates to `sonovia-application`.
+//! The shell contains no synthesis, assembly or persistence rules of its own.
+
+use std::path::PathBuf;
+
+use serde::Serialize;
+use sonovia_application::{
+    assemble_book as run_assembly, book_output_dir, inspect_document,
+    library_view as build_library, render_document_chapter as run_render, save_position,
+    AssemblyJob, AssemblyManifest, BookView, DocumentRenderJob, RenderConfig, DEFAULT_TOLERANCE_MS,
+};
+use sonovia_audio::FfmpegAudio;
+use tauri::{AppHandle, Manager, State};
+
+use crate::error::CommandError;
+use crate::state::AppState;
+
+/// One chapter offered by the import dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChapterOption {
+    /// One-based index used by `render_chapter`.
+    pub index: usize,
+    /// Title shown in the list.
+    pub title: String,
+    /// Nesting level in the table of contents.
+    pub level: u8,
+}
+
+/// Outline of a book that has not been rendered yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DocumentInfo {
+    /// Absolute path of the selected file.
+    pub path: String,
+    /// Main title, when the document declares one.
+    pub title: Option<String>,
+    /// Authors in declaration order.
+    pub authors: Vec<String>,
+    /// Detected format label.
+    pub format: String,
+    /// Chapters in reading order.
+    pub chapters: Vec<ChapterOption>,
+}
+
+/// Counters returned after rendering one chapter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RenderSummary {
+    /// Total fragments in the chapter.
+    pub fragments: usize,
+    /// Fragments already validated when the run started.
+    pub already_validated: usize,
+    /// Fragments validated during this run.
+    pub newly_validated: usize,
+    /// Fragments still failed after the run.
+    pub failed: usize,
+}
+
+/// Result of assembling a book.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AssemblySummary {
+    /// Chapters written as MP3 files.
+    pub chapters: usize,
+    /// Chapters skipped because they were not fully validated.
+    pub skipped: usize,
+    /// Directory that contains the MP3 files and the manifest.
+    pub output_dir: String,
+}
+
+/// Lists every book already rendered into the store.
+///
+/// # Errors
+///
+/// Returns [`CommandError`] when the database or a manifest cannot be read.
+#[tauri::command]
+pub fn list_library(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<BookView>, CommandError> {
+    let books = build_library(
+        state.store.as_ref(),
+        state.store.as_ref(),
+        state.store.as_ref(),
+        &state.output_root,
+    )?;
+    allow_tracks(&app, &books);
+    Ok(books)
+}
+
+/// Reads the outline of an EPUB or PDF file.
+///
+/// # Errors
+///
+/// Returns [`CommandError`] when the file is missing, unsupported or malformed.
+#[tauri::command]
+pub fn inspect_book(path: String) -> Result<DocumentInfo, CommandError> {
+    let path = canonical_file(&path)?;
+    let outline = inspect_document(&path)?;
+    Ok(DocumentInfo {
+        path: path.to_string_lossy().into_owned(),
+        title: outline.metadata.title,
+        authors: outline.metadata.authors,
+        format: outline.format.as_str().to_owned(),
+        chapters: outline
+            .chapters
+            .into_iter()
+            .map(|chapter| ChapterOption {
+                index: chapter.index,
+                title: chapter.title,
+                level: chapter.level,
+            })
+            .collect(),
+    })
+}
+
+/// Renders one chapter of a document into persisted fragments.
+///
+/// # Errors
+///
+/// Returns [`CommandError`] when the document cannot be read, the engine fails
+/// or the store rejects the write.
+#[tauri::command]
+pub async fn render_chapter(
+    book_path: String,
+    chapter: usize,
+    state: State<'_, AppState>,
+) -> Result<RenderSummary, CommandError> {
+    let path = canonical_file(&book_path)?;
+    let store = state.audiobook_store();
+    let synthesizer = state.synthesizer.clone();
+    let config = RenderConfig::default();
+    let outcome = run_render(DocumentRenderJob {
+        store,
+        synthesizer,
+        path: &path,
+        chapter,
+        config: &config,
+    })
+    .await
+    .map_err(CommandError::from)?;
+    Ok(RenderSummary {
+        fragments: outcome.report.fragments,
+        already_validated: outcome.report.already_validated,
+        newly_validated: outcome.report.newly_validated,
+        failed: outcome.report.failed,
+    })
+}
+
+/// Assembles every fully validated chapter into MP3 files.
+///
+/// # Errors
+///
+/// Returns [`CommandError`] when the book was never rendered, the output
+/// directory cannot be created or FFmpeg fails.
+#[tauri::command]
+pub async fn assemble_book(
+    book_path: String,
+    state: State<'_, AppState>,
+) -> Result<AssemblySummary, CommandError> {
+    let path = canonical_file(&book_path)?;
+    let book_path = path.to_string_lossy().into_owned();
+    let output_dir = book_output_dir(&state.output_root, &book_path);
+    std::fs::create_dir_all(&output_dir)
+        .map_err(|error| CommandError::io("create output directory", error))?;
+    let assembler = FfmpegAudio::from_env();
+    let manifest: AssemblyManifest = run_assembly(AssemblyJob {
+        library: state.store.as_ref(),
+        store: state.store.as_ref(),
+        assembler: &assembler,
+        book_path: &book_path,
+        output_dir: &output_dir,
+        tolerance_ms: DEFAULT_TOLERANCE_MS,
+    })
+    .await?;
+    Ok(AssemblySummary {
+        chapters: manifest.chapters.len(),
+        skipped: manifest.skipped.len(),
+        output_dir: output_dir.to_string_lossy().into_owned(),
+    })
+}
+
+/// Returns the current view of one rendered book.
+///
+/// # Errors
+///
+/// Returns [`CommandError`] when the book is absent from the store or a
+/// manifest is malformed.
+#[tauri::command]
+pub fn load_book(
+    app: AppHandle,
+    book_path: String,
+    state: State<'_, AppState>,
+) -> Result<BookView, CommandError> {
+    let output_dir = book_output_dir(&state.output_root, &book_path);
+    let view = sonovia_application::book_view(
+        state.store.as_ref(),
+        state.store.as_ref(),
+        state.store.as_ref(),
+        &book_path,
+        &output_dir,
+    )?;
+    allow_tracks(&app, std::slice::from_ref(&view));
+    Ok(view)
+}
+
+/// Saves the resume point of a chapter.
+///
+/// # Errors
+///
+/// Returns [`CommandError`] when the book or chapter does not exist.
+#[tauri::command]
+pub fn save_resume(
+    book_path: String,
+    chapter: usize,
+    position_ms: u64,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    save_position(
+        state.store.as_ref(),
+        state.store.as_ref(),
+        &book_path,
+        chapter,
+        position_ms,
+    )?;
+    Ok(())
+}
+
+/// Removes the resume point of a chapter.
+///
+/// # Errors
+///
+/// Returns [`CommandError`] when the book or chapter does not exist.
+#[tauri::command]
+pub fn clear_resume(
+    book_path: String,
+    chapter: usize,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    sonovia_application::clear_position(
+        state.store.as_ref(),
+        state.store.as_ref(),
+        &book_path,
+        chapter,
+    )?;
+    Ok(())
+}
+
+fn allow_tracks(app: &AppHandle, books: &[BookView]) {
+    let scope = app.asset_protocol_scope();
+    for book in books {
+        for chapter in &book.chapters {
+            let Some(track) = &chapter.track else {
+                continue;
+            };
+            if !track.available {
+                continue;
+            }
+            // A missing file is reported by `available`; scope failures only
+            // cost playback, so they are logged instead of aborting the view.
+            if let Err(error) = scope.allow_file(&track.file) {
+                tracing::warn!(file = %track.file, %error, "cannot allow track in asset scope");
+            }
+        }
+    }
+}
+
+fn canonical_file(path: &str) -> Result<PathBuf, CommandError> {
+    let canonical =
+        std::fs::canonicalize(path).map_err(|error| CommandError::io("open book", error))?;
+    if !canonical.is_file() {
+        return Err(CommandError::new(
+            "E_DOC_FORMAT",
+            format!("{} is not a regular file", canonical.display()),
+        ));
+    }
+    Ok(canonical)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_a_missing_file_before_parsing() {
+        let error = canonical_file("/definitely/missing/book.epub").expect_err("missing");
+        assert_eq!(error.code, "E_IO");
+    }
+
+    #[test]
+    fn rejects_a_directory() {
+        let error = canonical_file("/tmp").expect_err("directory");
+        assert_eq!(error.code, "E_DOC_FORMAT");
+    }
+}
