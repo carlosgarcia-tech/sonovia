@@ -15,9 +15,9 @@ test("imports, renders, assembles and resumes a chapter", async ({ page }) => {
   await expect(page.locator("#book-panel")).toBeVisible();
   await expect(page.locator("#library-list li")).toHaveCount(1);
   await expect(page.locator("#chapter-list li")).toHaveCount(2);
-  await expect(page.locator("#chapter-list").getByText("Listo")).toBeVisible();
-
+  await expect(page.locator("#chapter-list").getByText("Falta ensamblar")).toBeVisible();
   await page.getByRole("button", { name: "Ensamblar audiolibro" }).click();
+  await expect(page.locator("#chapter-list").getByText("Listo para escuchar")).toBeVisible();
   await expect(page.locator("#chapter-list").getByRole("button", { name: "Reproducir" })).toBeVisible();
 
   await page.locator("#chapter-list").getByRole("button", { name: "Reproducir" }).click();
@@ -34,11 +34,11 @@ test("imports, renders, assembles and resumes a chapter", async ({ page }) => {
   await expect(page.locator("#player-resume")).toContainText("Guardado en 0:07");
 
   await page.locator(".library-item").click();
-  await expect(page.locator("#chapter-list").getByText("Reanudar en 0:07")).toBeVisible();
+  await expect(page.locator("#chapter-list").getByRole("button", { name: "Reanudar" })).toBeVisible();
   await page.locator("#chapter-list").getByRole("button", { name: "Reanudar" }).click();
 
   await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).currentTime)).toBeGreaterThan(6.9);
-  await expect(page.locator("#player-resume")).toContainText("Reanudar en 0:07");
+  await expect(page.locator("#player-state")).toHaveText("Reproduciendo");
 });
 
 test("reports an import failure instead of hiding it", async ({ page }) => {
@@ -48,4 +48,110 @@ test("reports an import failure instead of hiding it", async ({ page }) => {
   await expect(page.locator("#status")).toHaveClass(/error/);
   await expect(page.locator("#status")).toContainText("E_DOC_PARSE");
   await expect(page.locator("#outline-panel")).toBeHidden();
+});
+
+test("clears the waiting message when the file picker is cancelled", async ({ page }) => {
+  await page.goto("/?mock=1&cancel=1");
+  await page.getByRole("button", { name: "Importar libro" }).click();
+
+  await expect(page.locator("#status-text")).toHaveText("");
+  await expect(page.locator("#import-button")).toBeEnabled();
+});
+
+test("shows real fragment progress and locks the other render actions", async ({
+  page,
+}) => {
+  await page.goto("/?mock=1&seeded=1&delay=400&fragments=12");
+  await expect(page.locator("#chapter-list li")).toHaveCount(2);
+
+  const chapter = page.locator("#chapter-list li").nth(1);
+  await chapter.getByRole("button", { name: "Renderizar" }).click();
+
+  await expect(page.locator("#status-progress")).toBeVisible();
+  const progress = chapter.locator("progress");
+  await expect(progress).toBeVisible();
+  // The first poll already knows the total; later polls advance the value.
+  await expect(progress).toHaveAttribute("value", /[1-9]/);
+  await expect(page.locator("#status-detail")).toContainText("de 12 fragmentos");
+
+  await expect(page.getByRole("button", { name: "Ensamblar audiolibro" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Importar libro" })).toBeDisabled();
+  await expect(
+    page.locator("#chapter-list li").first().getByRole("button", { name: "Reproducir" }),
+  ).toBeEnabled();
+
+  await expect(page.locator("#status-text")).toHaveText(/Capítulo listo/);
+  await expect(page.getByRole("button", { name: "Ensamblar audiolibro" })).toBeEnabled();
+  await expect(page.locator("#status-progress")).toBeHidden();
+});
+
+test("a double click starts only one render", async ({ page }) => {
+  await page.goto("/?mock=1&seeded=1&delay=200&fragments=5");
+  await expect(page.locator("#chapter-list li")).toHaveCount(2);
+
+  const button = page
+    .locator("#chapter-list li")
+    .nth(1)
+    .getByRole("button", { name: "Renderizar" });
+  await button.evaluate((element) => {
+    (element as HTMLButtonElement).click();
+    (element as HTMLButtonElement).click();
+  });
+
+  await expect(page.locator("#status-text")).toHaveText(/Capítulo listo/);
+  await expect(page.locator("#status")).not.toHaveClass(/error/);
+});
+
+test("a render failure unlocks the controls", async ({ page }) => {
+  await page.goto("/?mock=1&fail=render");
+  await page.getByRole("button", { name: "Importar libro" }).click();
+  await page
+    .locator("#outline-list")
+    .getByRole("button", { name: "Renderizar capítulo" })
+    .first()
+    .click();
+
+  await expect(page.locator("#status")).toHaveClass(/error/);
+  await expect(page.locator("#status")).toContainText("E_TTS_NETWORK");
+  await expect(page.getByRole("button", { name: "Importar libro" })).toBeEnabled();
+  await expect(
+    page.locator("#outline-list").getByRole("button", { name: "Renderizar capítulo" }).first(),
+  ).toBeEnabled();
+});
+
+test("selecting a library book dismisses the import outline", async ({ page }) => {
+  await page.goto("/?mock=1&books=2&seeded=1");
+  await expect(page.locator("#library-list li")).toHaveCount(2);
+
+  await page.getByRole("button", { name: "Importar libro" }).click();
+  await expect(page.locator("#outline-panel")).toBeVisible();
+
+  await page.locator("#library-list li").nth(1).getByRole("button").click();
+  await expect(page.locator("#outline-panel")).toBeHidden();
+  await expect(page.locator("#book-panel")).toBeVisible();
+  await expect(page.locator("#book-title")).toHaveText("Otro relato");
+});
+
+test("the player stays usable while a chapter renders", async ({ page }) => {
+  await page.goto("/?mock=1&seeded=1&delay=400&fragments=8");
+  await expect(page.locator("#chapter-list li")).toHaveCount(2);
+
+  await page
+    .locator("#chapter-list li")
+    .nth(1)
+    .getByRole("button", { name: "Renderizar" })
+    .click();
+  await expect(page.getByRole("button", { name: "Ensamblar audiolibro" })).toBeDisabled();
+
+  await page
+    .locator("#chapter-list li")
+    .first()
+    .getByRole("button", { name: "Reproducir" })
+    .click();
+  await expect(page.locator("#player")).toBeVisible();
+  await expect(page.locator("#player-state")).toHaveText("Reproduciendo");
+  await expect(page.getByRole("button", { name: "Ensamblar audiolibro" })).toBeDisabled();
+
+  await expect(page.locator("#status-text")).toHaveText(/Capítulo listo/);
+  await expect(page.getByRole("button", { name: "Ensamblar audiolibro" })).toBeEnabled();
 });

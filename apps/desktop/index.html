@@ -15,7 +15,18 @@
       <button id="import-button" class="primary" type="button">Importar libro</button>
     </header>
 
-    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <div class="status-row">
+      <p id="status" class="status" role="status" aria-live="polite">
+        <span id="status-text"></span>
+        <span id="status-detail" class="status-detail" aria-live="off"></span>
+      </p>
+      <progress
+        id="status-progress"
+        class="status-progress"
+        aria-label="Progreso de la operación"
+        hidden
+      ></progress>
+    </div>
 
     <main class="layout">
       <aside class="sidebar" aria-label="Biblioteca">
@@ -52,7 +63,7 @@
       <section id="player" class="player" aria-label="Reproductor" hidden>
         <div class="player-heading">
           <div>
-            <p class="eyebrow">Reproduciendo</p>
+            <p id="player-state" class="eyebrow">Reproduciendo</p>
             <h2 id="player-title"></h2>
           </div>
           <p id="player-resume" class="meta"></p>
