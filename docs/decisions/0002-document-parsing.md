@@ -1,7 +1,10 @@
 # ADR 0002 — Librerías y modelo de capítulos para importar libros
 
-- Estado: aceptado
+- Estado: aceptado (agrupación de capítulos actualizada por el ADR 0008)
 - Fecha: 2026-12-11
+
+> **Actualización (ADR 0008):** los capítulos de PDF ya no son una página por
+> defecto. Se agrupan por cantidad de texto, unos 30.000 caracteres por capítulo.
 
 ## Contexto
 
@@ -45,7 +48,8 @@ versión del lector PDF.
 - El texto se extrae página a página con `output_doc_page` y `PlainTextOutput`.
   Se evita `extract_text_by_pages` porque esa función puede detenerse en
   silencio ante un error de página; aquí el error se propaga.
-- Sin marcadores utilizables se usa una página por capítulo (`Página N`).
+- Sin marcadores utilizables, las páginas se agrupan por cantidad de texto
+  (`Páginas 1-18`, ...), con un objetivo de unos 30.000 caracteres.
 - Marcadores duplicados en la misma página se fusionan; el primero conserva el
   título. El orden se normaliza por página porque hay PDF reales con TOC fuera
   de orden.
