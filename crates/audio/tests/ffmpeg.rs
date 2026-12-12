@@ -1,34 +1,34 @@
 //! Process-boundary tests for the FFmpeg adapter.
 //!
-//! They use small shell scripts instead of a real codec so the suite stays
-//! fast and deterministic; the actual FFmpeg run is exercised manually.
+//! They spawn small example binaries instead of a real codec so the suite stays
+//! fast, deterministic and identical on Linux and Windows. `cargo test` builds
+//! those examples before running the tests; the real FFmpeg run is exercised by
+//! the ignored test below.
 
-#![cfg(unix)]
-
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::PathBuf;
 
 use sonovia_audio::FfmpegAudio;
 use sonovia_domain::{AudioAssembler, AudioError, AudioFragment};
 
-fn script(directory: &Path, name: &str, body: &str) -> std::path::PathBuf {
-    let path = directory.join(name);
-    std::fs::write(&path, body).expect("script written");
-    let mut permissions = std::fs::metadata(&path).expect("metadata").permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&path, permissions).expect("executable");
-    path
+/// Locates a compiled example by walking up from the test binary.
+///
+/// Cargo may place the test binary under `target/<profile>/deps` or under a
+/// nested `build/` directory (newer Cargo layouts), so the search does not
+/// assume one fixed depth. `cargo test` builds the examples before running.
+fn fixture(name: &str) -> PathBuf {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let mut directory = std::env::current_exe().expect("test binary path");
+    while directory.pop() {
+        let candidate = directory.join("examples").join(&file);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    panic!("example {file} is missing; run `cargo test` so Cargo builds the fixtures")
 }
 
-fn fake_tools(directory: &Path) -> FfmpegAudio {
-    // The last argument is the output path; the fake writes a small payload.
-    let ffmpeg = script(
-        directory,
-        "ffmpeg",
-        "#!/bin/sh\nfor last in \"$@\"; do :; done\nprintf 'audio' > \"$last\"\n",
-    );
-    let ffprobe = script(directory, "ffprobe", "#!/bin/sh\nprintf '2.5\\n'\n");
-    FfmpegAudio::with_binaries(ffmpeg, ffprobe)
+fn fake_tools() -> FfmpegAudio {
+    FfmpegAudio::with_binaries(fixture("fake_ffmpeg"), fixture("fake_ffprobe"))
 }
 
 fn fragments() -> Vec<AudioFragment> {
@@ -47,7 +47,7 @@ fn fragments() -> Vec<AudioFragment> {
 #[tokio::test]
 async fn assembles_fragments_and_measures_the_output() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let audio = fake_tools(directory.path());
+    let audio = fake_tools();
     let output = directory.path().join("out/chapter-0001.mp3");
 
     let assembled = audio
@@ -66,7 +66,7 @@ async fn assembles_fragments_and_measures_the_output() {
 #[tokio::test]
 async fn probes_an_existing_file() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let audio = fake_tools(directory.path());
+    let audio = fake_tools();
     let file = directory.path().join("chapter.mp3");
     std::fs::write(&file, b"audio").expect("file");
 
@@ -76,7 +76,7 @@ async fn probes_an_existing_file() {
 #[tokio::test]
 async fn rejects_missing_and_empty_fragments() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let audio = fake_tools(directory.path());
+    let audio = fake_tools();
     let output = directory.path().join("chapter.mp3");
 
     assert!(matches!(
@@ -100,12 +100,7 @@ async fn rejects_missing_and_empty_fragments() {
 #[tokio::test]
 async fn reports_a_failing_process_with_its_stderr() {
     let directory = tempfile::tempdir().expect("temp dir");
-    let ffmpeg = script(
-        directory.path(),
-        "ffmpeg",
-        "#!/bin/sh\necho 'codec exploded' >&2\nexit 3\n",
-    );
-    let audio = FfmpegAudio::with_binaries(ffmpeg, "ffprobe");
+    let audio = FfmpegAudio::with_binaries(fixture("fake_ffmpeg_failing"), fixture("fake_ffprobe"));
     let output = directory.path().join("chapter.mp3");
 
     let error = audio
