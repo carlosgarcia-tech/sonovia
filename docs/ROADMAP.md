@@ -85,6 +85,16 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
   de Edge TTS.
 - ADR `0007-native-mp3-assembly.md`.
 
+## Etapa 8 — Capítulos de PDF por cantidad de texto (completada)
+
+- Medición del texto de cada página al abrir el PDF.
+- Objetivo de ~30.000 caracteres por capítulo (~30 minutos de audio).
+- Fusión de entradas cortas del índice y agrupación de páginas sin índice.
+- Respaldo de 15 páginas por capítulo si una página no se puede medir.
+- Pruebas con PDFs densos y verificación sobre PDFs reales de 180, 285 y 460
+  páginas.
+- ADR `0008-pdf-chapter-sizing.md`.
+
 ## Fuera de alcance por ahora
 
 - OCR de libros escaneados.

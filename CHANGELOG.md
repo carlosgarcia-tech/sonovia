@@ -2,6 +2,26 @@
 
 Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-12
+
+### Added
+
+- Agrupación de capítulos de PDF por cantidad de texto: objetivo de 30.000
+  caracteres (~30 minutos de audio).
+- Medición de las páginas al abrir el PDF, sin contar figuras, portadas ni
+  páginas vacías como capítulos.
+- Fusión de entradas cortas del índice con el capítulo siguiente y respaldo de
+  15 páginas por capítulo cuando una página no se puede medir.
+- ADR `0008-pdf-chapter-sizing.md`.
+
+### Changed
+
+- Un PDF de 180 páginas pasa de 180 capítulos a unos 10; uno de 460 pasa de 460
+  a unos 25.
+- `inspect` extrae el texto de todas las páginas para decidir los cortes;
+  extraer un capítulo sigue leyendo solo su rango.
+- Versión del workspace y del escritorio a `0.8.0`.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

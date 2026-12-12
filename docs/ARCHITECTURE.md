@@ -101,9 +101,10 @@ Contratos puros:
 - Detección de formato por magic bytes, con extensión como respaldo.
 - EPUB con `rbook`: índice NCX/EPUB 3 mapeado a la secuencia de lectura;
   entradas duplicadas se fusionan; sin índice se usa un capítulo por documento.
-- PDF con `pdf-extract`/`lopdf`: marcadores como capítulos; sin marcadores se
-  usa una página por capítulo. La extracción es página a página para no pagar
-  el costo de un libro completo durante un `inspect`.
+- PDF con `pdf-extract`/`lopdf`: los cortes se deciden por cantidad de texto.
+  Se miden las páginas al abrir el documento, las entradas de marcadores más
+  cortas se agrupan con la siguiente y, sin marcadores, las páginas se agrupan
+  hasta unos 30.000 caracteres. Extraer un capítulo lee solo su rango.
 - XHTML a texto con `quick-xml`: bloques como párrafos, `<pre>` con sangría,
   `<script>`/`<style>` descartados.
 - Sin OCR. Documentos cifrados se rechazan con error tipado.
@@ -383,8 +384,9 @@ stderr junto al mensaje.
 - `edge-tts-rust` es una librería no oficial. Está aislada detrás del trait para
   poder sustituirla por Piper o Kokoro.
 - La detección de capítulos no usa heurísticas de tamaño de fuente ni análisis
-  de diseño: EPUB depende de su índice y PDF de sus marcadores, con respaldo de
-  página/sección.
+  de diseño: EPUB depende de su índice y PDF de su texto. Un PDF grande paga una
+  extracción completa al abrirse (unos 31 ms por página); después cada capítulo
+  lee solo su rango.
 - La importación no convierte el libro completo: se extrae, renderiza y ensambla
   lo que el usuario pida. La GUI no ofrece una cola global de capítulos.
 - `assemble` escribe un MP3 por capítulo, no un archivo único para todo el libro.
