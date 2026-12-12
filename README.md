@@ -129,8 +129,10 @@ cargo run -p sonovia-cli -- extract --input libro.epub --chapter 1 \
 
 - EPUB: los capítulos salen del índice del libro (NCX o navegación EPUB 3).
   Si no hay índice utilizable, cada documento de lectura es una sección.
-- PDF: los capítulos salen de los marcadores. Si no hay marcadores utilizables,
-  cada página es un capítulo (`Página N`).
+- PDF: los capítulos se arman por **cantidad de texto** (unos 30.000
+  caracteres, ~30 minutos de audio). Los marcadores del PDF marcan los cortes;
+  las entradas más cortas se agrupan con la siguiente y, si no hay marcadores
+  utilizables, las páginas se agrupan hasta llegar al objetivo (`Páginas 1-18`).
 - Los huecos antes del primer capítulo se agrupan como `Inicio`.
 - No hay OCR: un capítulo escaneado o vacío produce `E_DOC_EMPTY`.
 - Los documentos cifrados se rechazan con `E_DOC_ENCRYPTED`.
@@ -272,6 +274,8 @@ detrás de un trait para poder añadir Piper o Kokoro más adelante.
   WebKitGTK frente a WebView2, CI y distribución.
 - `docs/decisions/0007-native-mp3-assembly.md`: unión de tramas MP3 en Rust sin
   FFmpeg.
+- `docs/decisions/0008-pdf-chapter-sizing.md`: capítulos de PDF por cantidad de
+  texto.
 
 ## Licencia
 
