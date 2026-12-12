@@ -1,6 +1,6 @@
 //! FFmpeg and ffprobe adapters.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -233,10 +233,62 @@ fn trim_stderr(stderr: &str) -> String {
     format!("{cut}...")
 }
 
+/// Renders one fragment path for an FFmpeg concat list.
+///
+/// The list is read by FFmpeg on every platform, so separators are normalized
+/// to `/`: a backslash would be consumed as an escape character there, and the
+/// native separator is not portable. Rebuilding from path components (instead
+/// of replacing backslashes in the text) keeps Unix file names that legitimately
+/// contain a backslash intact. Single quotes are escaped with FFmpeg's
+/// `'\''` form because the entry is wrapped in single quotes.
 fn concat_path(path: &Path) -> String {
-    path.to_string_lossy()
-        .replace('\\', "/")
-        .replace('\'', "'\\''")
+    let mut text = String::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => text.push_str(&portable_prefix(prefix)),
+            Component::RootDir => text.push('/'),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                push_separator(&mut text);
+                text.push_str("..");
+            }
+            Component::Normal(part) => {
+                push_separator(&mut text);
+                text.push_str(&part.to_string_lossy());
+            }
+        }
+    }
+    text.replace('\'', "'\\''")
+}
+
+/// Converts a Windows path prefix to the portable form FFmpeg understands.
+///
+/// Drive paths (`C:`) are already portable. UNC and verbatim prefixes carry
+/// backslashes that FFmpeg would treat as escapes, so they are rewritten to
+/// `//server/share` and `C:` respectively.
+#[cfg(windows)]
+fn portable_prefix(prefix: std::path::PrefixComponent<'_>) -> String {
+    let text = prefix.as_os_str().to_string_lossy().replace('\\', "/");
+    if let Some(rest) = text.strip_prefix("//?/UNC/") {
+        return format!("//{rest}");
+    }
+    if let Some(rest) = text.strip_prefix("//?/") {
+        return rest.to_owned();
+    }
+    text
+}
+
+/// Unix paths never carry a prefix; the arm exists so the match is total.
+#[cfg(not(windows))]
+fn portable_prefix(prefix: std::path::PrefixComponent<'_>) -> String {
+    prefix.as_os_str().to_string_lossy().into_owned()
+}
+
+/// Appends `/` unless the text is empty or already ends with one.
+fn push_separator(text: &mut String) {
+    if !text.is_empty() && !text.ends_with('/') {
+        text.push('/');
+    }
 }
 
 #[cfg(test)]
@@ -261,6 +313,38 @@ mod tests {
     fn escapes_single_quotes_in_the_concat_list() {
         let path = Path::new("/tmp/o'hara/fragment.mp3");
         assert_eq!(concat_path(path), "/tmp/o'\\''hara/fragment.mp3");
+    }
+
+    #[test]
+    fn skips_current_directory_components() {
+        assert_eq!(concat_path(Path::new("./a/./b.mp3")), "a/b.mp3");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_a_backslash_inside_a_unix_file_name() {
+        assert_eq!(concat_path(Path::new("/tmp/a\\b.mp3")), "/tmp/a\\b.mp3");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn renders_a_windows_path_with_forward_slashes() {
+        let path = Path::new(r"C:\Users\Ana\Mi libro\fragment.mp3");
+        assert_eq!(concat_path(path), "C:/Users/Ana/Mi libro/fragment.mp3");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn renders_unc_paths_with_forward_slashes() {
+        let path = Path::new(r"\\server\share\Mi libro\fragment.mp3");
+        assert_eq!(concat_path(path), "//server/share/Mi libro/fragment.mp3");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn drops_the_verbatim_prefix() {
+        let path = Path::new(r"\\?\C:\Users\Ana\fragment.mp3");
+        assert_eq!(concat_path(path), "C:/Users/Ana/fragment.mp3");
     }
 
     #[test]
