@@ -107,11 +107,20 @@ jobs:
           merge-multiple: true
 
       - name: Create draft release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --draft \
-            --title "Sonovia $GITHUB_REF_NAME" \
-            --generate-notes \
-            artifacts/*
+          mapfile -t files < <(find artifacts -type f -print)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no installer artifacts found" >&2
+            exit 1
+          fi
+          # `upload-artifact` keeps the bundle folders, so `artifacts/*` would
+          # pass directories to `gh`. Re-runs reuse the same draft release.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" \
+              --draft \
+              --title "Sonovia $GITHUB_REF_NAME" \
+              --generate-notes
+          gh release upload "$GITHUB_REF_NAME" --clobber "${files[@]}"
