@@ -55,16 +55,10 @@ export function resumeLabel(positionMs: number): string {
   return `Reanudar en ${formatTime(positionMs)}`;
 }
 
-/** Human-readable state of a chapter. */
-export function chapterStateLabel(state: string): string {
-  switch (state) {
-    case "empty":
-      return "Sin renderizar";
-    case "partial":
-      return "Incompleto";
-    case "ready":
-      return "Listo";
-    default:
-      return state;
-  }
+/** Current time, total and remaining time for the player line. */
+export function timeSummary(positionMs: number, durationMs: number): string {
+  const safePosition = Number.isFinite(positionMs) && positionMs > 0 ? positionMs : 0;
+  const safeDuration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0;
+  const remaining = Math.max(0, safeDuration - safePosition);
+  return `${formatTime(safePosition)} / ${formatTime(safeDuration)} · quedan ${formatTime(remaining)}`;
 }

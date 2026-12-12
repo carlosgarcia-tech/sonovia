@@ -45,6 +45,10 @@ button {
   border-radius: 999px;
   padding: 0.55rem 1.1rem;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   transition: transform 120ms ease, border-color 120ms ease;
 }
 
@@ -64,7 +68,31 @@ input:focus-visible {
 
 button:disabled {
   opacity: 0.55;
-  cursor: wait;
+  cursor: not-allowed;
+}
+
+.spinner {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
 }
 
 button.primary {
@@ -101,11 +129,29 @@ p {
   margin-top: 0.15rem;
 }
 
-.status {
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
   min-height: 1.5rem;
   padding: 0.5rem 2rem;
+}
+
+.status {
+  flex: 1;
+  min-height: 1.5rem;
   font-size: 0.9rem;
   color: var(--muted);
+}
+
+.status-detail:not(:empty)::before {
+  content: " · ";
+}
+
+.status-progress {
+  width: 10rem;
+  height: 0.55rem;
+  accent-color: var(--accent);
 }
 
 .status.error {
@@ -206,9 +252,29 @@ p {
   border-top: 1px solid var(--border);
 }
 
+.chapter-info {
+  min-width: 0;
+}
+
 .chapter h3 {
   font-size: 0.98rem;
   font-weight: 600;
+}
+
+.chapter-state {
+  margin-top: 0.15rem;
+}
+
+.chapter-progress {
+  width: 9rem;
+  height: 0.45rem;
+  margin-top: 0.35rem;
+  accent-color: var(--accent);
+}
+
+.chapter-hint {
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
 .chapter-actions {
@@ -276,8 +342,13 @@ audio {
     padding: 1rem;
   }
 
-  .status {
+  .status-row {
+    flex-wrap: wrap;
     padding: 0.5rem 1rem;
+  }
+
+  .status-progress {
+    width: 100%;
   }
 
   .book-heading,

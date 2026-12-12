@@ -1,17 +1,43 @@
 import { errorMessage } from "./api";
 import {
-  chapterStateLabel,
+  describeChapter,
+  describeOutlineChapter,
+  playbackLabel,
+  type ChapterAction,
+  type ChapterActionView,
+  type ChapterProgressView,
+  type PlaybackState,
+} from "./chapter-presentation";
+import {
+  isAssemblingBook,
+  isBusy,
+  isRenderingBook,
+  isRenderingChapter,
+  type Operation,
+} from "./operation";
+import {
   formatTime,
   progressPercent,
   resumeLabel,
   resumeTarget,
   shouldSave,
+  timeSummary,
 } from "./player";
+import {
+  calculateRenderProgress,
+  renderProgressDetail,
+  type RenderProgress,
+} from "./render-progress";
 import type { Backend, BookView, ChapterView, DocumentInfo } from "./types";
+
+const PROGRESS_POLL_MS = 1_500;
 
 interface Elements {
   importButton: HTMLButtonElement;
   status: HTMLParagraphElement;
+  statusText: HTMLSpanElement;
+  statusDetail: HTMLSpanElement;
+  statusProgress: HTMLProgressElement;
   libraryList: HTMLUListElement;
   libraryEmpty: HTMLParagraphElement;
   bookPanel: HTMLElement;
@@ -25,6 +51,7 @@ interface Elements {
   outlineList: HTMLUListElement;
   outlineClose: HTMLButtonElement;
   player: HTMLElement;
+  playerState: HTMLParagraphElement;
   playerTitle: HTMLHeadingElement;
   playerResume: HTMLParagraphElement;
   playButton: HTMLButtonElement;
@@ -43,6 +70,9 @@ export function collectElements(): Elements {
   return {
     importButton: element("import-button", HTMLButtonElement),
     status: element("status", HTMLParagraphElement),
+    statusText: element("status-text", HTMLSpanElement),
+    statusDetail: element("status-detail", HTMLSpanElement),
+    statusProgress: element("status-progress", HTMLProgressElement),
     libraryList: element("library-list", HTMLUListElement),
     libraryEmpty: element("library-empty", HTMLParagraphElement),
     bookPanel: element("book-panel", HTMLElement),
@@ -56,6 +86,7 @@ export function collectElements(): Elements {
     outlineList: element("outline-list", HTMLUListElement),
     outlineClose: element("outline-close", HTMLButtonElement),
     player: element("player", HTMLElement),
+    playerState: element("player-state", HTMLParagraphElement),
     playerTitle: element("player-title", HTMLHeadingElement),
     playerResume: element("player-resume", HTMLParagraphElement),
     playButton: element("play-button", HTMLButtonElement),
@@ -73,7 +104,13 @@ export class App {
   private outline: DocumentInfo | null = null;
   private active: ActiveTrack | null = null;
   private lastSavedMs = 0;
-  private busy = false;
+  private operation: Operation = { kind: "idle" };
+  private playback: PlaybackState = "idle";
+  private progressTimer: number | null = null;
+  private progressToken = 0;
+  private progressBaseline: number | null = null;
+  private progressStartedAt: number | null = null;
+  private selectToken = 0;
   private saveChain: Promise<void> = Promise.resolve();
   private suppressPauseSave = false;
   private playToken = 0;
@@ -92,7 +129,7 @@ export class App {
     this.elements.importButton.addEventListener("click", () => void this.importBook());
     this.elements.outlineClose.addEventListener("click", () => this.closeOutline());
     this.elements.assembleButton.addEventListener("click", () => void this.assemble());
-    this.elements.playButton.addEventListener("click", () => void this.togglePlay());
+    this.elements.playButton.addEventListener("click", () => this.togglePlay());
     this.elements.seek.addEventListener("input", () => {
       const audio = this.elements.audio;
       audio.currentTime = Number(this.elements.seek.value) / 1_000;
@@ -106,21 +143,24 @@ export class App {
       }
     });
     this.elements.audio.addEventListener("pause", () => {
-      this.elements.playButton.textContent = "Reproducir";
       if (this.suppressPauseSave) {
         this.suppressPauseSave = false;
         return;
       }
+      if (this.playback === "ended") {
+        return;
+      }
+      this.setPlayback("paused");
       this.persistPosition();
     });
-    this.elements.audio.addEventListener("play", () => {
-      this.elements.playButton.textContent = "Pausar";
-    });
+    this.elements.audio.addEventListener("play", () => this.setPlayback("playing"));
     this.elements.audio.addEventListener("ended", () => this.handleEnded());
     this.elements.audio.addEventListener("error", () => {
-      if (this.active) {
-        this.showError("No se pudo cargar el audio del capítulo.");
+      if (!this.active || this.playback === "error") {
+        return;
       }
+      this.setPlayback("error");
+      this.showError("No se pudo cargar el audio del capítulo.");
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
@@ -140,56 +180,78 @@ export class App {
       } else {
         this.selected = null;
         this.elements.bookPanel.hidden = true;
+        this.renderPanels();
       }
     } catch (error) {
       this.showError(errorMessage(error));
+      this.renderPanels();
     }
   }
 
   private async importBook(): Promise<void> {
-    if (this.busy) {
+    if (!this.beginOperation({ kind: "importing" })) {
       return;
     }
-    this.setBusy(true, "Esperando el archivo…");
     try {
+      this.showStatus("Esperando el archivo…");
       const path = await this.backend.pickBook();
       if (!path) {
-        this.setBusy(false);
+        this.showStatus("");
         return;
       }
-      this.setBusy(true, "Leyendo el libro…");
+      this.showProgressStatus("Leyendo el libro…", "", null);
       const outline = await this.backend.inspectBook(path);
       this.outline = outline;
-      this.renderOutline(outline);
-      this.setBusy(false, `Libro detectado: ${outline.title ?? fileName(path)}.`);
+      this.renderPanels();
+      this.showStatus(`Libro detectado: ${outline.title ?? fileName(path)}.`);
     } catch (error) {
-      this.setBusy(false);
       this.showError(errorMessage(error));
+    } finally {
+      this.finishOperation();
     }
   }
 
   private async selectBook(path: string): Promise<void> {
+    const token = ++this.selectToken;
     try {
       const book = await this.backend.loadBook(path);
+      if (token !== this.selectToken) {
+        return;
+      }
+      // Selecting a library book always dismisses the import outline, so the
+      // book panel and the outline panel can never stay visible together.
+      this.outline = null;
+      this.elements.outlinePanel.hidden = true;
       this.selected = book;
       this.renderLibrary();
-      this.renderBook(book);
+      this.renderPanels();
     } catch (error) {
-      this.showError(errorMessage(error));
+      if (token === this.selectToken) {
+        this.showError(errorMessage(error));
+        this.renderPanels();
+      }
     }
   }
 
-  private async renderChapter(chapter: number): Promise<void> {
-    const book = this.outline ?? this.selected;
-    if (!book || this.busy) {
+  private async renderChapter(bookPath: string, chapter: number): Promise<void> {
+    if (
+      !this.beginOperation({
+        kind: "rendering",
+        bookPath,
+        chapterIndex: chapter,
+        progress: null,
+      })
+    ) {
       return;
     }
-    const path = book.path;
-    this.setBusy(true, "Sintetizando el capítulo… puede tardar unos minutos.");
+    this.resetRenderProgress();
+    this.showProgressStatus("Preparando fragmentos…", "", null);
+    this.startProgressPolling(bookPath, chapter);
     try {
-      const summary = await this.backend.renderChapter(path, chapter);
-      this.closeOutline();
-      await this.refreshLibrary(path);
+      const summary = await this.backend.renderChapter(bookPath, chapter);
+      this.outline = null;
+      this.elements.outlinePanel.hidden = true;
+      await this.refreshLibrary(bookPath);
       if (summary.failed > 0) {
         this.showError(
           `El capítulo se guardó con ${summary.failed} fragmento(s) fallido(s). Vuelve a renderizarlo.`,
@@ -202,16 +264,16 @@ export class App {
     } catch (error) {
       this.showError(errorMessage(error));
     } finally {
-      this.setBusy(false);
+      this.finishOperation();
     }
   }
 
   private async assemble(): Promise<void> {
     const book = this.selected;
-    if (!book || this.busy) {
+    if (!book || !this.beginOperation({ kind: "assembling", bookPath: book.path })) {
       return;
     }
-    this.setBusy(true, "Ensamblando el audiolibro…");
+    this.showProgressStatus("Ensamblando…", "", null);
     try {
       const summary = await this.backend.assembleBook(book.path);
       await this.refreshLibrary(book.path);
@@ -223,8 +285,199 @@ export class App {
     } catch (error) {
       this.showError(errorMessage(error));
     } finally {
-      this.setBusy(false);
+      this.finishOperation();
     }
+  }
+
+  private beginOperation(operation: Operation): boolean {
+    if (isBusy(this.operation)) {
+      return false;
+    }
+    // Set the state before the first await so a double click cannot start a
+    // second operation, and paint the disabled controls immediately.
+    this.operation = operation;
+    this.renderPanels();
+    return true;
+  }
+
+  private finishOperation(): void {
+    this.stopProgressPolling();
+    this.resetRenderProgress();
+    this.operation = { kind: "idle" };
+    this.hideProgress();
+    this.renderPanels();
+    this.renderPlayback();
+  }
+
+  private renderPanels(): void {
+    if (this.outline) {
+      this.renderOutline(this.outline);
+    } else if (this.selected) {
+      this.renderBook(this.selected);
+    } else {
+      this.elements.outlinePanel.hidden = true;
+      this.elements.bookPanel.hidden = true;
+    }
+    this.renderGlobalControls();
+  }
+
+  private renderGlobalControls(): void {
+    const busy = isBusy(this.operation);
+    const importing = this.operation.kind === "importing";
+    setButton(
+      this.elements.importButton,
+      importing ? "Preparando…" : "Importar libro",
+      importing,
+      busy,
+    );
+
+    const assembling = this.operation.kind === "assembling";
+    const disabled =
+      busy || !this.selected || this.selected.chapters.length === 0;
+    setButton(
+      this.elements.assembleButton,
+      assembling ? "Ensamblando…" : "Ensamblar audiolibro",
+      assembling,
+      disabled,
+    );
+  }
+
+  private renderLibrary(): void {
+    const list = this.elements.libraryList;
+    list.replaceChildren();
+    this.elements.libraryEmpty.hidden = this.books.length > 0;
+    for (const book of this.books) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "library-item";
+      if (book.path === this.selected?.path) {
+        button.setAttribute("aria-current", "true");
+      }
+      const heading = document.createElement("span");
+      heading.className = "library-title";
+      heading.textContent = book.title ?? fileName(book.path);
+      const meta = document.createElement("span");
+      meta.className = "library-meta";
+      const ready = book.chapters.filter((chapter) => chapter.track?.available).length;
+      meta.textContent = `${book.chapters.length} capítulo(s) · ${ready} listo(s) para escuchar`;
+      button.append(heading, meta);
+      // The library stays usable while another operation is running.
+      button.addEventListener("click", () => void this.selectBook(book.path));
+      item.append(button);
+      list.append(item);
+    }
+  }
+
+  private renderBook(book: BookView): void {
+    this.elements.outlinePanel.hidden = true;
+    this.elements.bookPanel.hidden = false;
+    this.elements.bookPanel.setAttribute(
+      "aria-busy",
+      String(
+        isRenderingBook(this.operation, book.path) ||
+          isAssemblingBook(this.operation, book.path),
+      ),
+    );
+    this.elements.bookTitle.textContent = book.title ?? fileName(book.path);
+    const authors = book.authors.length > 0 ? book.authors.join(", ") : "Autor desconocido";
+    const language = book.language ? ` · ${book.language}` : "";
+    this.elements.bookMeta.textContent = `${authors}${language}`;
+
+    const list = this.elements.chapterList;
+    list.replaceChildren();
+    const active = this.activeReference();
+    for (const chapter of book.chapters) {
+      const presentation = describeChapter(
+        book.path,
+        chapter,
+        this.operation,
+        active,
+        this.playback,
+      );
+      const item = document.createElement("li");
+      item.className = "chapter";
+      if (presentation.ariaBusy) {
+        item.setAttribute("aria-busy", "true");
+      }
+
+      const info = document.createElement("div");
+      info.className = "chapter-info";
+      const title = document.createElement("h3");
+      title.textContent = `${chapter.index}. ${chapter.title}`;
+      const details = document.createElement("p");
+      details.className = "meta chapter-state";
+      details.textContent = presentation.stateText;
+      info.append(title, details);
+      if (presentation.progress) {
+        info.append(createProgress(presentation.progress, chapter.index));
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "chapter-actions";
+      for (const action of presentation.actions) {
+        actions.append(this.createChapterButton(book, chapter, action));
+      }
+      if (presentation.hint) {
+        const hint = document.createElement("span");
+        hint.className = presentation.hint.warning
+          ? "chapter-hint warning"
+          : "chapter-hint";
+        hint.textContent = presentation.hint.text;
+        actions.append(hint);
+      }
+
+      item.append(info, actions);
+      list.append(item);
+    }
+  }
+
+  private createChapterButton(
+    book: BookView,
+    chapter: ChapterView,
+    action: ChapterActionView,
+  ): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    if (action.primary) {
+      button.className = "primary";
+    }
+    setButton(button, action.label, action.busy, action.disabled);
+    button.addEventListener("click", () =>
+      this.handleChapterAction(book, chapter, action.action),
+    );
+    return button;
+  }
+
+  private handleChapterAction(
+    book: BookView,
+    chapter: ChapterView,
+    action: ChapterAction,
+  ): void {
+    switch (action) {
+      case "render":
+      case "retry":
+        void this.renderChapter(book.path, chapter.index);
+        break;
+      case "play":
+      case "resume":
+        this.playChapter(book, chapter);
+        break;
+      case "pause":
+        this.pausePlayback();
+        break;
+    }
+  }
+
+  private playChapter(book: BookView, chapter: ChapterView): void {
+    if (
+      this.active?.bookPath === book.path &&
+      this.active.chapter.index === chapter.index
+    ) {
+      this.togglePlay();
+      return;
+    }
+    void this.startPlayback(book, chapter);
   }
 
   private async startPlayback(book: BookView, chapter: ChapterView): Promise<void> {
@@ -240,8 +493,6 @@ export class App {
       this.suppressPauseSave = true;
       audio.pause();
     }
-    this.active = null;
-    this.elements.playButton.textContent = "Reproducir";
 
     this.active = {
       bookPath: book.path,
@@ -254,7 +505,8 @@ export class App {
       track.resume_ms === null ? "Sin marca guardada" : resumeLabel(track.resume_ms);
     this.elements.seek.max = String(track.duration_ms);
     this.elements.seek.value = "0";
-    this.elements.timeLabel.textContent = `0:00 / ${formatTime(track.duration_ms)}`;
+    this.elements.timeLabel.textContent = timeSummary(0, track.duration_ms);
+    this.setPlayback("loading");
 
     const target = resumeTarget(track.resume_ms ?? 0, track.duration_ms);
     this.lastSavedMs = target;
@@ -273,24 +525,65 @@ export class App {
       { once: true },
     );
     audio.load();
+    try {
+      await audio.play();
+    } catch (error) {
+      if (this.playToken === token) {
+        this.setPlayback("error");
+        this.showError(`No se pudo reproducir: ${errorMessage(error)}`);
+      }
+    }
+  }
+
+  private togglePlay(): void {
+    const audio = this.elements.audio;
+    if (!this.active || this.playback === "loading") {
+      return;
+    }
+    if (!audio.paused) {
+      audio.pause();
+      return;
+    }
+    const token = this.playToken;
+    this.setPlayback("loading");
     void audio.play().catch((error: unknown) => {
+      if (this.playToken !== token) {
+        return;
+      }
+      this.setPlayback("error");
       this.showError(`No se pudo reproducir: ${errorMessage(error)}`);
     });
   }
 
-  private async togglePlay(): Promise<void> {
-    const audio = this.elements.audio;
+  private pausePlayback(): void {
+    this.elements.audio.pause();
+  }
+
+  private setPlayback(state: PlaybackState): void {
+    this.playback = state;
+    this.renderPlayback();
+    this.renderPanels();
+  }
+
+  private renderPlayback(): void {
     if (!this.active) {
+      this.elements.player.hidden = true;
       return;
     }
-    if (audio.paused) {
-      try {
-        await audio.play();
-      } catch (error) {
-        this.showError(`No se pudo reproducir: ${errorMessage(error)}`);
-      }
-    } else {
-      audio.pause();
+    this.elements.player.hidden = false;
+    this.elements.playerState.textContent = playbackLabel(this.playback);
+    switch (this.playback) {
+      case "loading":
+        setButton(this.elements.playButton, "Cargando…", true, true);
+        break;
+      case "playing":
+        setButton(this.elements.playButton, "Pausar", false, false);
+        break;
+      case "paused":
+        setButton(this.elements.playButton, "Reanudar", false, false);
+        break;
+      default:
+        setButton(this.elements.playButton, "Reproducir", false, false);
     }
   }
 
@@ -331,14 +624,25 @@ export class App {
   private handleEnded(): void {
     const active = this.active;
     this.clearSavedPosition();
-    this.elements.playButton.textContent = "Reproducir";
+    this.playback = "ended";
     this.elements.audio.currentTime = 0;
-    this.elements.playerResume.textContent = "Terminado";
+    this.elements.playerResume.textContent = "Sin marca guardada";
     this.renderTime();
-    if (active && this.selected?.path === active.bookPath && active.chapter.track) {
-      active.chapter.track.resume_ms = null;
-      this.renderBook(this.selected);
+    if (active) {
+      if (active.chapter.track) {
+        active.chapter.track.resume_ms = null;
+      }
+      clearChapterResume(this.books, active.bookPath, active.chapter.index);
+      if (this.selected) {
+        clearChapterResume(
+          [this.selected],
+          active.bookPath,
+          active.chapter.index,
+        );
+      }
     }
+    this.renderPlayback();
+    this.renderPanels();
     this.showStatus("Capítulo terminado. La marca de reanudación se ha borrado.");
   }
 
@@ -352,92 +656,16 @@ export class App {
       "--progress",
       `${progressPercent(positionMs, durationMs)}%`,
     );
-    this.elements.timeLabel.textContent = `${formatTime(positionMs)} / ${formatTime(durationMs)}`;
-  }
-
-  private renderLibrary(): void {
-    const list = this.elements.libraryList;
-    list.replaceChildren();
-    this.elements.libraryEmpty.hidden = this.books.length > 0;
-    for (const book of this.books) {
-      const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "library-item";
-      if (book.path === this.selected?.path) {
-        button.setAttribute("aria-current", "true");
-      }
-      const heading = document.createElement("span");
-      heading.className = "library-title";
-      heading.textContent = book.title ?? fileName(book.path);
-      const meta = document.createElement("span");
-      meta.className = "library-meta";
-      const ready = book.chapters.filter((chapter) => chapter.track?.available).length;
-      meta.textContent = `${book.chapters.length} capítulo(s) · ${ready} listo(s) para escuchar`;
-      button.append(heading, meta);
-      button.addEventListener("click", () => void this.selectBook(book.path));
-      item.append(button);
-      list.append(item);
-    }
-  }
-
-  private renderBook(book: BookView): void {
-    this.elements.bookPanel.hidden = false;
-    this.elements.bookTitle.textContent = book.title ?? fileName(book.path);
-    const authors = book.authors.length > 0 ? book.authors.join(", ") : "Autor desconocido";
-    const language = book.language ? ` · ${book.language}` : "";
-    this.elements.bookMeta.textContent = `${authors}${language}`;
-    this.elements.assembleButton.disabled = this.busy || book.chapters.length === 0;
-
-    const list = this.elements.chapterList;
-    list.replaceChildren();
-    for (const chapter of book.chapters) {
-      const item = document.createElement("li");
-      item.className = "chapter";
-
-      const info = document.createElement("div");
-      info.className = "chapter-info";
-      const title = document.createElement("h3");
-      title.textContent = `${chapter.index}. ${chapter.title}`;
-      const details = document.createElement("p");
-      details.className = "meta";
-      details.textContent = describeChapter(chapter);
-      info.append(title, details);
-
-      const actions = document.createElement("div");
-      actions.className = "chapter-actions";
-
-      if (chapter.state !== "ready") {
-        const render = document.createElement("button");
-        render.type = "button";
-        render.textContent = "Renderizar";
-        render.addEventListener("click", () => void this.renderChapter(chapter.index));
-        actions.append(render);
-      }
-
-      if (chapter.track && chapter.track.available) {
-        const play = document.createElement("button");
-        play.type = "button";
-        play.className = "primary";
-        play.textContent =
-          chapter.track.resume_ms === null ? "Reproducir" : "Reanudar";
-        play.addEventListener("click", () => void this.startPlayback(book, chapter));
-        actions.append(play);
-      } else if (chapter.track) {
-        const missing = document.createElement("span");
-        missing.className = "warning";
-        missing.textContent = "Archivo no encontrado";
-        actions.append(missing);
-      }
-
-      item.append(info, actions);
-      list.append(item);
-    }
+    this.elements.timeLabel.textContent = timeSummary(positionMs, durationMs);
   }
 
   private renderOutline(outline: DocumentInfo): void {
-    this.elements.outlinePanel.hidden = false;
     this.elements.bookPanel.hidden = true;
+    this.elements.outlinePanel.hidden = false;
+    this.elements.outlinePanel.setAttribute(
+      "aria-busy",
+      String(isRenderingBook(this.operation, outline.path)),
+    );
     this.elements.outlineTitle.textContent = outline.title ?? fileName(outline.path);
     const authors =
       outline.authors.length > 0 ? outline.authors.join(", ") : "Autor desconocido";
@@ -445,24 +673,41 @@ export class App {
     const list = this.elements.outlineList;
     list.replaceChildren();
     for (const chapter of outline.chapters) {
+      const presentation = describeOutlineChapter(
+        outline.path,
+        chapter,
+        this.operation,
+      );
       const item = document.createElement("li");
       item.className = "chapter";
+      if (presentation.ariaBusy) {
+        item.setAttribute("aria-busy", "true");
+      }
       const info = document.createElement("div");
       info.className = "chapter-info";
       const title = document.createElement("h3");
       title.textContent = `${chapter.index}. ${chapter.title}`;
       const meta = document.createElement("p");
-      meta.className = "meta";
-      meta.textContent = "Pendiente de sintetizar";
+      meta.className = "meta chapter-state";
+      meta.textContent = presentation.stateText;
       info.append(title, meta);
+      if (presentation.progress) {
+        info.append(createProgress(presentation.progress, chapter.index));
+      }
 
       const actions = document.createElement("div");
       actions.className = "chapter-actions";
       const render = document.createElement("button");
       render.type = "button";
-      render.className = "primary";
-      render.textContent = "Renderizar capítulo";
-      render.addEventListener("click", () => void this.renderChapter(chapter.index));
+      setButton(
+        render,
+        presentation.action.label,
+        presentation.action.busy,
+        presentation.action.disabled,
+      );
+      render.addEventListener("click", () =>
+        void this.renderChapter(outline.path, chapter.index),
+      );
       actions.append(render);
 
       item.append(info, actions);
@@ -473,53 +718,190 @@ export class App {
   private closeOutline(): void {
     this.outline = null;
     this.elements.outlinePanel.hidden = true;
-    if (this.selected) {
-      this.elements.bookPanel.hidden = false;
+    this.renderPanels();
+  }
+
+  private startProgressPolling(bookPath: string, chapter: number): void {
+    this.stopProgressPolling();
+    const token = ++this.progressToken;
+    this.progressTimer = window.setInterval(() => {
+      void this.pollRenderProgress(bookPath, chapter, token);
+    }, PROGRESS_POLL_MS);
+    void this.pollRenderProgress(bookPath, chapter, token);
+  }
+
+  private stopProgressPolling(): void {
+    this.progressToken += 1;
+    if (this.progressTimer !== null) {
+      window.clearInterval(this.progressTimer);
+      this.progressTimer = null;
     }
   }
 
-  private setBusy(busy: boolean, message?: string): void {
-    this.busy = busy;
-    this.elements.importButton.disabled = busy;
-    this.elements.assembleButton.disabled = busy || !this.selected;
-    if (message) {
-      this.showStatus(message);
+  private async pollRenderProgress(
+    bookPath: string,
+    chapter: number,
+    token: number,
+  ): Promise<void> {
+    try {
+      const book = await this.backend.loadBook(bookPath);
+      if (
+        token !== this.progressToken ||
+        !isRenderingChapter(this.operation, bookPath, chapter)
+      ) {
+        return;
+      }
+      const current = book.chapters.find((item) => item.index === chapter);
+      if (!current) {
+        return;
+      }
+      let progress: RenderProgress | null = null;
+      if (current.fragments_total > 0) {
+        if (this.progressBaseline === null || this.progressStartedAt === null) {
+          this.progressBaseline = current.fragments_validated;
+          this.progressStartedAt = Date.now();
+        }
+        progress = calculateRenderProgress({
+          total: current.fragments_total,
+          validated: current.fragments_validated,
+          baselineValidated: this.progressBaseline,
+          elapsedMs: Date.now() - this.progressStartedAt,
+        });
+      }
+      if (this.operation.kind === "rendering") {
+        this.operation = { ...this.operation, progress };
+      }
+      this.renderPanels();
+      if (!this.elements.status.classList.contains("error")) {
+        if (progress) {
+          this.showProgressStatus(
+            "Sintetizando el capítulo…",
+            renderProgressDetail(progress),
+            progress.percent,
+          );
+        } else {
+          this.showProgressStatus("Preparando fragmentos…", "", null);
+        }
+      }
+    } catch {
+      // A progress read is best-effort. The render itself reports failures and
+      // the next poll may succeed; never replace the operation status here.
     }
+  }
+
+  private resetRenderProgress(): void {
+    this.progressBaseline = null;
+    this.progressStartedAt = null;
   }
 
   private showStatus(message: string): void {
-    this.elements.status.textContent = message;
+    setText(this.elements.statusText, message);
+    setText(this.elements.statusDetail, "");
     this.elements.status.className = "status";
+    this.hideProgress();
+  }
+
+  private showProgressStatus(
+    message: string,
+    detail: string,
+    percent: number | null,
+  ): void {
+    setText(this.elements.statusText, message);
+    setText(this.elements.statusDetail, detail);
+    this.elements.status.className = "status";
+    const progress = this.elements.statusProgress;
+    progress.hidden = false;
+    progress.max = 100;
+    if (percent === null) {
+      progress.removeAttribute("value");
+      progress.removeAttribute("aria-valuetext");
+    } else {
+      progress.value = Math.max(0, Math.min(100, percent));
+      progress.setAttribute("aria-valuetext", `${Math.round(percent)} %`);
+    }
+  }
+
+  private hideProgress(): void {
+    const progress = this.elements.statusProgress;
+    progress.hidden = true;
+    progress.removeAttribute("value");
+    progress.removeAttribute("aria-valuetext");
+    setText(this.elements.statusDetail, "");
   }
 
   private showError(message: string): void {
-    this.elements.status.textContent = message;
+    setText(this.elements.statusText, message);
+    setText(this.elements.statusDetail, "");
     this.elements.status.className = "status error";
-    this.setBusy(false);
+    this.hideProgress();
+  }
+
+  private activeReference(): { bookPath: string; chapterIndex: number } | null {
+    return this.active
+      ? {
+          bookPath: this.active.bookPath,
+          chapterIndex: this.active.chapter.index,
+        }
+      : null;
   }
 }
 
-function describeChapter(chapter: ChapterView): string {
-  const state = chapterStateLabel(chapter.state);
-  const fragments = `${chapter.fragments_validated}/${chapter.fragments_total} fragmento(s)`;
-  const track = chapter.track;
-  if (!track) {
-    return `${state} · ${fragments}`;
+function createProgress(
+  view: ChapterProgressView,
+  chapterIndex: number,
+): HTMLProgressElement {
+  const progress = document.createElement("progress");
+  progress.className = "chapter-progress";
+  progress.max = view.max;
+  progress.setAttribute("aria-label", `Progreso del capítulo ${chapterIndex}`);
+  progress.setAttribute("aria-valuetext", view.label);
+  if (view.value === null) {
+    progress.removeAttribute("value");
+  } else {
+    progress.value = view.value;
   }
-  const duration = formatTime(track.duration_ms);
-  const resume =
-    track.resume_ms === null ? "" : ` · ${resumeLabel(track.resume_ms)}`;
-  return `${state} · ${fragments} · ${duration} · ${formatBytes(track.bytes)}${resume}`;
+  return progress;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1_024) {
-    return `${bytes} B`;
+function setButton(
+  button: HTMLButtonElement,
+  label: string,
+  busy: boolean,
+  disabled: boolean,
+): void {
+  button.disabled = disabled;
+  if (busy) {
+    const spinner = document.createElement("span");
+    spinner.className = "spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    button.replaceChildren(spinner, document.createTextNode(label));
+    button.setAttribute("aria-busy", "true");
+  } else {
+    button.replaceChildren(document.createTextNode(label));
+    button.removeAttribute("aria-busy");
   }
-  if (bytes < 1_024 * 1_024) {
-    return `${(bytes / 1_024).toFixed(1)} KB`;
+}
+
+function clearChapterResume(
+  books: BookView[],
+  bookPath: string,
+  chapterIndex: number,
+): void {
+  for (const book of books) {
+    if (book.path !== bookPath) {
+      continue;
+    }
+    const chapter = book.chapters.find((item) => item.index === chapterIndex);
+    if (chapter?.track) {
+      chapter.track.resume_ms = null;
+    }
   }
-  return `${(bytes / (1_024 * 1_024)).toFixed(1)} MB`;
+}
+
+function setText(element: HTMLElement, text: string): void {
+  if (element.textContent !== text) {
+    element.textContent = text;
+  }
 }
 
 function fileName(path: string): string {

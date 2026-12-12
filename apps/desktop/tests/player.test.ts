@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   SAVE_INTERVAL_MS,
-  chapterStateLabel,
   formatTime,
   progressPercent,
   resumeLabel,
   resumeTarget,
   shouldSave,
+  timeSummary,
 } from "../src/player";
 
 describe("resumeTarget", () => {
@@ -77,10 +77,12 @@ describe("labels", () => {
     expect(resumeLabel(65_000)).toBe("Reanudar en 1:05");
   });
 
-  it("translates every chapter state", () => {
-    expect(chapterStateLabel("empty")).toBe("Sin renderizar");
-    expect(chapterStateLabel("partial")).toBe("Incompleto");
-    expect(chapterStateLabel("ready")).toBe("Listo");
-    expect(chapterStateLabel("otro")).toBe("otro");
+  it("shows current, total and remaining time", () => {
+    expect(timeSummary(5_000, 65_000)).toBe("0:05 / 1:05 · quedan 1:00");
+  });
+
+  it("never shows negative remaining time", () => {
+    expect(timeSummary(70_000, 65_000)).toBe("1:10 / 1:05 · quedan 0:00");
+    expect(timeSummary(Number.NaN, Number.NaN)).toBe("0:00 / 0:00 · quedan 0:00");
   });
 });
