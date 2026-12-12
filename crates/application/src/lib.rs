@@ -1,14 +1,16 @@
 //! Application use case: turn raw book text into audio plus metadata.
 //!
 //! This crate orchestrates the pure text pipeline and an injected
-//! [`sonovia_domain::TtsEngine`]. It does not know about Edge, files or the CLI,
-//! so the same use case will serve the future audiobook scheduler.
+//! [`sonovia_domain::TtsEngine`]. It does not know about Edge, HTTP or the UI,
+//! so the CLI and the desktop player share the same cases.
 
 mod assembly;
 mod config;
 mod documents;
 mod metadata;
+mod player;
 mod render;
+mod render_document;
 mod synthesizer;
 
 pub use assembly::{
@@ -18,5 +20,10 @@ pub use assembly::{
 pub use config::{LanguageChoice, SynthesisConfig};
 pub use documents::{extract_document_chapter, inspect_document};
 pub use metadata::{BoundaryMetadata, SynthesisMetadata, METADATA_SCHEMA_VERSION};
+pub use player::{
+    book_output_dir, book_view, clear_position, library_view, read_manifest, save_position,
+    track_path, BookView, ChapterState, ChapterTrack, ChapterView, PlayerError, PlayerResult,
+};
 pub use render::{render_chapter, RenderConfig, RenderError, RenderReport};
+pub use render_document::{render_document_chapter, DocumentRenderJob, DocumentRenderReport};
 pub use synthesizer::{SpeechSynthesizer, SynthesisReport};

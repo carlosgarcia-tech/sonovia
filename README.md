@@ -7,21 +7,23 @@ probado.
 ## Estado actual
 
 Etapas 1 (módulo TTS), 2 (importación de libros), 3 (persistencia y
-reanudación) y 4 (ensamblado y marcas de posición) están implementadas. Incluye:
+reanudación), 4 (ensamblado y marcas de posición) y 5 (app de escritorio y
+reproducción) están implementadas. Incluye:
 
 - Contratos puros (`sonovia-domain`).
 - Procesamiento de texto para libros y contenido técnico (`sonovia-text`).
 - Lectura de EPUB y PDF con detección de capítulos (`sonovia-document`).
 - Adaptador Edge TTS con timeouts y reintentos (`sonovia-tts`).
-- Casos de uso de síntesis, importación, render y ensamblado
+- Casos de uso de síntesis, importación, render, ensamblado y reproducción
   (`sonovia-application`).
 - Persistencia SQLite con reanudación por fragmento (`sonovia-persistence`).
 - Ensamblado MP3 con FFmpeg y manifiesto versionado (`sonovia-audio`).
 - CLI `sonovia tts`, `sonovia inspect`, `sonovia extract`, `sonovia render`,
   `sonovia assemble` y `sonovia progress` (`apps/cli`).
+- App de escritorio Tauri con frontend TypeScript + Vite (`apps/desktop`):
+  importar, listar, renderizar, ensamblar, reproducir y reanudar.
 
-Todavía no incluye reproducción integrada ni interfaz gráfica. Consulta
-`docs/ROADMAP.md`.
+Consulta `docs/ROADMAP.md`.
 
 ## Construir y probar
 
@@ -42,6 +44,8 @@ cargo test --workspace --all-features
 Rust no usa ESLint: el compilador verifica sintaxis y tipos, **Clippy** es el
 linter y **rustfmt** el formateador. La misma compuerta corre en GitHub Actions
 (`.github/workflows/quality.yml`) en cada push a `main` y en cada Pull Request.
+La app de escritorio se compila y prueba en jobs separados porque necesita
+GTK/WebKit; su frontend usa TypeScript, Vitest y Playwright.
 
 ### Si el editor marca errores que el compilador no ve
 
@@ -170,14 +174,33 @@ Requiere `ffmpeg` y `ffprobe` en `PATH`; puedes apuntar a otros binarios con
 ```bash
 # Guardar, consultar y borrar el punto de reanudación de un capítulo
 cargo run -p sonovia-cli -- progress --input libro.epub --store library.db \
-  --chapter 1 --fragment 4 --offset-ms 1200
+  --chapter 1 --position-ms 120000
 cargo run -p sonovia-cli -- progress --input libro.epub --store library.db --chapter 1
 cargo run -p sonovia-cli -- progress --input libro.epub --store library.db \
   --chapter 1 --clear
 ```
 
-La posición se guarda en SQLite y la GUI de la Etapa 5 la usará para reanudar la
-reproducción. La salida es JSON (`schema_version: 1`).
+La posición es el tiempo dentro del MP3 del capítulo (esquema SQLite v3), que
+es justo lo que usa el reproductor. La GUI de la Etapa 5 la comparte con el CLI.
+La salida es JSON (`schema_version: 1`).
+
+### App de escritorio
+
+```bash
+cd apps/desktop
+npm install
+npm run tauri dev
+```
+
+La app abre una ventana con la biblioteca persistida, permite importar un EPUB o
+PDF, renderizar capítulos, ensamblar con FFmpeg y reproducir con reanudación
+automática. Los datos viven en el directorio de datos de la aplicación
+(`sonovia.db` y `audio/<libro>-<hash>/`, un directorio por libro).
+
+Requisitos en Linux: `webkit2gtk-4.1`, `gtk3`, `libsoup-3.0`, `librsvg` y
+`patchelf`, además de Node 20+ y `ffmpeg`/`ffprobe` en `PATH`. La compilación
+del shell se verifica en CI; `./scripts/check.sh` no la incluye para no exigir
+esas bibliotecas en el núcleo.
 
 ## Configuración
 
@@ -201,6 +224,7 @@ detrás de un trait para poder añadir Piper o Kokoro más adelante.
 - `docs/decisions/0003-persistence.md`: SQLite, reanudación y concurrencia.
 - `docs/decisions/0004-audio-assembly.md`: FFmpeg externo, manifiesto y
   posiciones.
+- `docs/decisions/0005-desktop-player.md`: Tauri, esquema v3 y reproducción.
 
 ## Licencia
 

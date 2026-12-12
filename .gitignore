@@ -10,3 +10,11 @@
 
 .env
 sonovia.toml
+
+# Desktop frontend
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/test-results/
+apps/desktop/playwright-report/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/

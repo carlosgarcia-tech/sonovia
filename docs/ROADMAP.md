@@ -45,12 +45,16 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
 - CLI `sonovia assemble` y `sonovia progress`.
 - La reproducción en sí queda para la Etapa 5.
 
-## Etapa 5 — Interfaz y reproducción
+## Etapa 5 — Interfaz y reproducción (completada)
 
-- App de escritorio con Tauri.
-- Importar, listar capítulos, generar, reproducir y reanudar.
-- Reproductor de audio que lea las marcas de posición persistidas.
-- Progreso, errores y reanudación visibles.
+- App de escritorio con Tauri 2 y frontend TypeScript + Vite sin framework.
+- Importar un EPUB/PDF, ver su índice y renderizar capítulos desde la GUI.
+- Listar la biblioteca ya renderizada y ensamblar el audiolibro con FFmpeg.
+- Reproductor `<audio>` por capítulo con progreso, pausa y reanudación.
+- Posición persistida como tiempo dentro del MP3 del capítulo (esquema v3).
+- Errores y estados visibles; sin `unwrap` en rutas normales.
+- Pruebas Rust de playlist, rutas del manifiesto y migración v2→v3.
+- Pruebas de interfaz con Vitest y Playwright sobre un backend en memoria.
 
 ## Fuera de alcance por ahora
 

@@ -95,6 +95,10 @@ pub enum RenderError {
     #[error(transparent)]
     Store(#[from] StoreError),
 
+    /// The book or chapter could not be read.
+    #[error(transparent)]
+    Document(#[from] sonovia_domain::DocumentError),
+
     /// A worker task panicked or was cancelled.
     #[error("render worker failed: {0}")]
     Worker(String),
@@ -107,6 +111,7 @@ impl RenderError {
             Self::EmptyChapter => "E_RENDER_EMPTY",
             Self::Tts(error) => error.code(),
             Self::Store(error) => error.code(),
+            Self::Document(error) => error.code(),
             Self::Worker(_) => "E_RENDER_TASK",
         }
     }

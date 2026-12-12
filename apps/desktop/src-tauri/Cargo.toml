@@ -1,0 +1,45 @@
+[package]
+name = "sonovia-desktop"
+version = "0.5.0"
+edition = "2021"
+rust-version = "1.90"
+license = "MIT"
+authors = ["Carlos G"]
+repository = "https://github.com/carlosgarcia-tech/sonovia"
+description = "Tauri shell for the Sonovia audiobook player"
+
+# The desktop shell needs GTK/WebKit, which the core workspace does not. It is
+# excluded from the root workspace so `./scripts/check.sh` stays fast and
+# portable; CI builds it in the dedicated desktop job.
+[workspace]
+
+[lib]
+name = "sonovia_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# The `tauri-*` crates are versioned independently upstream: their caret
+# requirements accept releases that already require a newer `tauri` and fail to
+# compile against 2.11.6 (for example `tauri-macros 2.7` expects
+# `Error::UnexpectedMenuKind`). `Cargo.lock` therefore pins every transitive
+# crate to the release published with `tauri 2.11.6`; bump them together with
+# `tauri`, never on their own.
+[build-dependencies]
+tauri-build = { version = "=2.6.3", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+sonovia-application = { path = "../../../crates/application" }
+sonovia-audio = { path = "../../../crates/audio" }
+sonovia-domain = { path = "../../../crates/domain" }
+sonovia-persistence = { path = "../../../crates/persistence" }
+sonovia-tts = { path = "../../../crates/tts_engine" }
+tauri = { version = "=2.11.6", features = ["protocol-asset"] }
+tauri-plugin-dialog = "=2.6.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"

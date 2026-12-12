@@ -25,6 +25,16 @@ pub struct ChapterMeta {
 
 /// Queries needed to find a rendered book and its chapters.
 pub trait LibraryStore: Send + Sync {
+    /// Returns every rendered book, ordered by title and path.
+    ///
+    /// The desktop library screen uses this to offer the books that already
+    /// exist in the store without asking the user to pick a file again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::StoreError`] when the database cannot be read.
+    fn books(&self) -> StoreResult<Vec<BookRecord>>;
+
     /// Returns the identifier stored for an absolute source path.
     ///
     /// # Errors

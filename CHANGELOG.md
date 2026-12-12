@@ -2,6 +2,36 @@
 
 Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- App de escritorio Tauri 2 (`apps/desktop`) con frontend TypeScript + Vite sin
+  framework: importar, listar, renderizar capítulos, ensamblar, reproducir y
+  reanudar.
+- Caso de uso `render_document_chapter` compartido por CLI y GUI.
+- Módulo `player` en `sonovia-application`: vista de biblioteca, playlist desde
+  el manifiesto, validación de nombres de archivo, directorio estable por libro
+  y lectura/escritura de marcas de reanudación.
+- `LibraryStore::books()` para listar la biblioteca ya renderizada.
+- Esquema SQLite v3: `playback_positions.position_ms`; migración v2→v3 que
+  convierte fragmento + offset a tiempo de capítulo.
+- Comandos Tauri para biblioteca, importación, render, ensamblado y marcas; el
+  protocolo `asset` autoriza solo los archivos de capítulo existentes.
+- Pruebas Rust de playlist, rutas seguras, manifiesto ajeno, migración v2→v3 y
+  listado de biblioteca.
+- Vitest para la lógica del reproductor y Playwright para los flujos completos
+  con un backend en memoria cargado solo en desarrollo.
+- Jobs de CI para compilar y probar el shell Tauri y el frontend.
+- ADR `0005-desktop-player.md`.
+
+### Changed
+
+- `PlaybackPosition` pasa de `fragment_index`/`offset_ms` a `position_ms`.
+- `sonovia progress` usa `--position-ms`; el JSON emite `position_ms`. Es un
+  cambio incompatible en una versión 0.x.
+- Versión del workspace a `0.5.0`.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

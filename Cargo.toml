@@ -11,9 +11,11 @@ members = [
     "crates/application",
     "apps/cli",
 ]
+# The desktop shell links GTK/WebKit, which the core workspace does not need.
+exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"

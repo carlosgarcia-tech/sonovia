@@ -230,10 +230,7 @@ async fn stores_and_clears_playback_positions() {
     let store = SqliteStore::open_in_memory().expect("store");
     let book_id = seed_book(&store);
     let chapter_id = create_chapter(&store, book_id, 1, "Uno.");
-    let position = PlaybackPosition {
-        fragment_index: 4,
-        offset_ms: 2_500,
-    };
+    let position = PlaybackPosition { position_ms: 2_500 };
 
     assert_eq!(store.position(chapter_id).expect("empty"), None);
     store

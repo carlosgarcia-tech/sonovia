@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sonovia</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div>
+        <h1>Sonovia</h1>
+        <p class="tagline">Tus libros, escuchados por capítulos.</p>
+      </div>
+      <button id="import-button" class="primary" type="button">Importar libro</button>
+    </header>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <main class="layout">
+      <aside class="sidebar" aria-label="Biblioteca">
+        <h2>Biblioteca</h2>
+        <p id="library-empty" class="empty" hidden>
+          Todavía no hay libros. Importa un EPUB o PDF para empezar.
+        </p>
+        <ul id="library-list" class="library-list"></ul>
+      </aside>
+
+      <section id="book-panel" class="book-panel" aria-label="Libro seleccionado" hidden>
+        <div class="book-heading">
+          <div>
+            <h2 id="book-title"></h2>
+            <p id="book-meta" class="meta"></p>
+          </div>
+          <button id="assemble-button" type="button">Ensamblar audiolibro</button>
+        </div>
+        <ul id="chapter-list" class="chapter-list"></ul>
+      </section>
+
+      <section id="outline-panel" class="book-panel" aria-label="Libro importado" hidden>
+        <div class="book-heading">
+          <div>
+            <h2 id="outline-title"></h2>
+            <p id="outline-meta" class="meta"></p>
+          </div>
+          <button id="outline-close" type="button">Cerrar</button>
+        </div>
+        <p class="hint">Elige un capítulo para sintetizarlo. Puedes renderizar más tarde los demás.</p>
+        <ul id="outline-list" class="chapter-list"></ul>
+      </section>
+
+      <section id="player" class="player" aria-label="Reproductor" hidden>
+        <div class="player-heading">
+          <div>
+            <p class="eyebrow">Reproduciendo</p>
+            <h2 id="player-title"></h2>
+          </div>
+          <p id="player-resume" class="meta"></p>
+        </div>
+        <div class="player-controls">
+          <button id="play-button" class="primary" type="button">Reproducir</button>
+          <input
+            id="seek"
+            class="seek"
+            type="range"
+            min="0"
+            max="0"
+            step="250"
+            value="0"
+            aria-label="Posición de reproducción"
+          />
+          <span id="time-label" class="time">0:00 / 0:00</span>
+        </div>
+        <audio id="audio" preload="metadata"></audio>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

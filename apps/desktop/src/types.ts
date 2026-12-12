@@ -1,0 +1,72 @@
+// Mirrors the JSON produced by the Rust shell. Keep this file in sync with
+// `crates/application/src/player.rs` and `apps/desktop/src-tauri/src/commands.rs`.
+
+export type ChapterState = "empty" | "partial" | "ready";
+
+export interface ChapterTrack {
+  index: number;
+  title: string;
+  file: string;
+  duration_ms: number;
+  bytes: number;
+  resume_ms: number | null;
+  available: boolean;
+}
+
+export interface ChapterView {
+  index: number;
+  id: string;
+  title: string;
+  level: number;
+  fragments_total: number;
+  fragments_validated: number;
+  state: ChapterState;
+  track: ChapterTrack | null;
+}
+
+export interface BookView {
+  path: string;
+  title: string | null;
+  authors: string[];
+  language: string | null;
+  chapters: ChapterView[];
+}
+
+export interface ChapterOption {
+  index: number;
+  title: string;
+  level: number;
+}
+
+export interface DocumentInfo {
+  path: string;
+  title: string | null;
+  authors: string[];
+  format: string;
+  chapters: ChapterOption[];
+}
+
+export interface RenderSummary {
+  fragments: number;
+  already_validated: number;
+  newly_validated: number;
+  failed: number;
+}
+
+export interface AssemblySummary {
+  chapters: number;
+  skipped: number;
+  output_dir: string;
+}
+
+export interface Backend {
+  listLibrary(): Promise<BookView[]>;
+  inspectBook(path: string): Promise<DocumentInfo>;
+  renderChapter(bookPath: string, chapter: number): Promise<RenderSummary>;
+  assembleBook(bookPath: string): Promise<AssemblySummary>;
+  loadBook(bookPath: string): Promise<BookView>;
+  saveResume(bookPath: string, chapter: number, positionMs: number): Promise<void>;
+  clearResume(bookPath: string, chapter: number): Promise<void>;
+  pickBook(): Promise<string | null>;
+  sourceUrl(file: string): string;
+}
