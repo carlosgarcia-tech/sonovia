@@ -277,7 +277,7 @@ async fn renders_a_chapter_straight_from_a_document() {
         ..EpubSpec::default()
     };
     write_epub(&path, &spec).expect("write EPUB fixture");
-    let source = std::fs::canonicalize(&path).expect("canonical path");
+    let source = sonovia_application::paths::canonicalize(&path).expect("canonical path");
 
     let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
     let engine = Arc::new(FakeTtsEngine::new());

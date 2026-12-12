@@ -51,7 +51,7 @@ pub async fn render_document_chapter(
     job.config.validate()?;
     let outline = inspect_document(job.path)?;
     let content = extract_document_chapter(job.path, job.chapter)?;
-    let path = std::fs::canonicalize(job.path).map_err(DocumentError::Io)?;
+    let path = crate::paths::canonicalize(job.path).map_err(DocumentError::Io)?;
 
     let book = BookRecord {
         path: path.to_string_lossy().into_owned(),

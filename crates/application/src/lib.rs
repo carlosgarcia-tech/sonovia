@@ -8,6 +8,7 @@ mod assembly;
 mod config;
 mod documents;
 mod metadata;
+pub mod paths;
 mod player;
 mod render;
 mod render_document;
