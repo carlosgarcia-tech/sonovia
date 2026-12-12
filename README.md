@@ -7,8 +7,9 @@ probado.
 ## Estado actual
 
 Etapas 1 (módulo TTS), 2 (importación de libros), 3 (persistencia y
-reanudación), 4 (ensamblado y marcas de posición) y 5 (app de escritorio y
-reproducción) están implementadas. Incluye:
+reanudación), 4 (ensamblado y marcas de posición), 5 (app de escritorio y
+reproducción) y 6 (soporte multiplataforma y distribución) están implementadas.
+Incluye:
 
 - Contratos puros (`sonovia-domain`).
 - Procesamiento de texto para libros y contenido técnico (`sonovia-text`).
@@ -22,8 +23,27 @@ reproducción) están implementadas. Incluye:
   `sonovia assemble` y `sonovia progress` (`apps/cli`).
 - App de escritorio Tauri con frontend TypeScript + Vite (`apps/desktop`):
   importar, listar, renderizar, ensamblar, reproducir y reanudar.
+- Instaladores DEB, RPM, AppImage, NSIS y MSI generados en CI.
 
 Consulta `docs/ROADMAP.md`.
+
+## Plataformas soportadas
+
+| Plataforma | Requisitos | Instaladores |
+| --- | --- | --- |
+| Ubuntu 22.04+ / Debian 12+ | WebKitGTK 4.1, GStreamer, FFmpeg | DEB, AppImage |
+| Fedora / openSUSE / Arch | WebKitGTK 4.1, GStreamer, FFmpeg | RPM, AppImage |
+| Windows 10/11 x86_64 | WebView2 y FFmpeg | NSIS, MSI |
+
+La lógica de negocio es única: no hay ramas de dominio o aplicación por sistema
+operativo. Solo cambian el contenedor Tauri, el webview y el empaquetado. Los
+detalles y las diferencias entre WebKitGTK y WebView2 están en el ADR
+`docs/decisions/0006-multiplatform.md`.
+
+FFmpeg (`ffmpeg` y `ffprobe`) se instala aparte en todas las plataformas. El
+paquete DEB lo declara; en Windows, Fedora, openSUSE y Arch hay que instalarlo
+con el gestor del sistema o apuntar a un binario propio con `SONOVIA_FFMPEG` y
+`SONOVIA_FFPROBE`.
 
 ## Construir y probar
 
@@ -197,10 +217,38 @@ PDF, renderizar capítulos, ensamblar con FFmpeg y reproducir con reanudación
 automática. Los datos viven en el directorio de datos de la aplicación
 (`sonovia.db` y `audio/<libro>-<hash>/`, un directorio por libro).
 
-Requisitos en Linux: `webkit2gtk-4.1`, `gtk3`, `libsoup-3.0`, `librsvg` y
-`patchelf`, además de Node 20+ y `ffmpeg`/`ffprobe` en `PATH`. La compilación
-del shell se verifica en CI; `./scripts/check.sh` no la incluye para no exigir
-esas bibliotecas en el núcleo.
+Requisitos en Linux (Ubuntu/Debian):
+
+```bash
+sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+  librsvg2-dev patchelf ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
+```
+
+En Fedora y openSUSE los paquetes se llaman `webkit2gtk4.1-devel`, `gtk3-devel`,
+`libsoup3-devel`, `librsvg2-devel` y los plugins de GStreamer
+(`gstreamer1-plugins-good` y `gstreamer1-plugins-ugly-free` en Fedora;
+`gstreamer-plugins-good` y `gstreamer-plugins-ugly` en openSUSE). En Arch:
+`webkit2gtk-4.1`, `gtk3`, `libsoup3`, `librsvg` y `gst-plugins-good`/
+`gst-plugins-ugly`.
+
+En Windows 10/11 hace falta Node 20+, Rust estable y FFmpeg en `PATH`
+(`winget install Gyan.FFmpeg` o `choco install ffmpeg`). WebView2 viene con
+Windows 10/11 modernos; el instalador descarga el bootstrapper oficial si falta.
+
+La compilación del shell se verifica en CI; `./scripts/check.sh` no la incluye
+para no exigir esas bibliotecas en el núcleo.
+
+### Generar instaladores
+
+```bash
+# Linux: DEB, RPM y AppImage. Windows (Git Bash): NSIS y MSI.
+./scripts/build-bundles.sh
+```
+
+Los artefactos quedan en `apps/desktop/src-tauri/target/release/bundle/`. Los
+tags `v*` ejecutan `.github/workflows/release.yml`, que repite las pruebas y crea
+un *draft release* con los cinco formatos. Flatpak todavía no está implementado;
+la estrategia está en el ADR 0006.
 
 ## Configuración
 
@@ -225,6 +273,8 @@ detrás de un trait para poder añadir Piper o Kokoro más adelante.
 - `docs/decisions/0004-audio-assembly.md`: FFmpeg externo, manifiesto y
   posiciones.
 - `docs/decisions/0005-desktop-player.md`: Tauri, esquema v3 y reproducción.
+- `docs/decisions/0006-multiplatform.md`: Linux/Windows, rutas portables,
+  WebKitGTK frente a WebView2, FFmpeg, CI y distribución.
 
 ## Licencia
 

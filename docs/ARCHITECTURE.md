@@ -143,6 +143,8 @@ Contratos puros:
   con argumentos en vector y `stdin` cerrado.
 - Escribe los fragmentos en un directorio temporal, genera la lista `concat` y
   une con `-c copy`; después mide el archivo con `ffprobe`.
+- La lista `concat` usa `/` como separador en todas las plataformas; en Windows
+  convierte unidades, rutas UNC y rutas verbatim a esa forma.
 - `SONOVIA_FFMPEG` y `SONOVIA_FFPROBE` permiten usar otros binarios.
 - Errores tipados: herramienta ausente, proceso fallido, sonda inválida,
   fragmento vacío y E/S.
@@ -171,6 +173,10 @@ Contratos puros:
   de nombres de archivo, directorio estable por libro (`slug` + hash FNV-1a) y
   lectura/escritura de marcas de reanudación. El manifiesto debe pertenecer al
   mismo libro y ningún nombre puede escapar del directorio de salida.
+- Módulo `paths`: canonicalización portable. En Windows quita el prefijo
+  verbatim (`\\?\`) cuando es seguro, para que SQLite y la interfaz guarden la
+  misma ruta legible que en Linux; conserva el prefijo en rutas de dispositivo y
+  en rutas que superan el límite de `MAX_PATH`.
 
 ### `apps/cli`
 
@@ -198,14 +204,22 @@ Contratos puros:
   libro, renderizar capítulo, ensamblar, cargar libro y guardar/borrar la
   marca. Las rutas se canonicalizan antes de tocar la base y los errores
   conservan su código `E_*`.
+- La base y el audio viven en `app_data_dir()` de Tauri, que resuelve el
+  directorio correcto en Linux (`XDG_DATA_HOME`) y Windows (`%APPDATA%`); no hay
+  rutas absolutas escritas en el código.
 - El protocolo `asset` se habilita por archivo de capítulo con `allow_file`; no
   se autoriza el directorio completo.
+- La CSP autoriza `asset:` y `http://asset.localhost`, y el frontend usa
+  `convertFileSrc`, así que WebKitGTK y WebView2 comparten la misma interfaz.
 - `src`: frontend TypeScript sin framework. Un único cliente IPC tipado, vistas
   construidas con `textContent` (sin `innerHTML`) y reproductor `<audio>` que
   reanuda desde `resume_ms`, guarda cada 5 s y al pausar, y borra la marca al
   terminar.
 - El backend en memoria de Playwright solo se carga en desarrollo con
   `?mock=1`; el build de producción no lo incluye.
+- Empaquetado: DEB/RPM/AppImage en Linux y NSIS/MSI en Windows, con iconos PNG e
+  ICO. En Linux el AppImage incluye GStreamer (`bundleMediaFramework`) y el DEB
+  declara FFmpeg y los plugins necesarios para reproducir MP3.
 
 ## Flujo de importación
 
@@ -287,12 +301,47 @@ biblioteca
        → BookView + ChapterTrack (ruta absoluta, duración, marca)
   → clic en un capítulo disponible
        → asset scope: allow_file(ruta)
-       → <audio src=asset://...>
+       → <audio src=asset://localhost/... (Linux) | http://asset.localhost/... (Windows)>
        → loadedmetadata: seek a position_ms (acotado 1 s antes del final)
        → timeupdate: guardar cada 5 s
        → pause/visibilitychange: guardar
        → ended: borrar la marca
 ```
+
+## Plataformas y distribución
+
+Objetivo: un solo producto para Linux y Windows x86_64. La lógica de dominio,
+aplicación, TTS, persistencia y audio es independiente del sistema; solo cambian
+el contenedor, el webview y el empaquetado.
+
+| Plataforma | Runtime | Instaladores |
+| --- | --- | --- |
+| Ubuntu 22.04+, Debian 12+ | WebKitGTK 4.1 + GStreamer | DEB, AppImage |
+| Fedora, openSUSE, Arch | WebKitGTK 4.1 + GStreamer | RPM, AppImage |
+| Windows 10/11 x86_64 | WebView2 | NSIS, MSI |
+
+Diferencias que el código no puede ocultar:
+
+- **Motor web**: WebKitGTK usa GStreamer para decodificar MP3; WebView2 usa Media
+  Foundation. El AppImage incluye los plugins y el DEB los declara. En RPM,
+  Fedora y openSUSE publican los plugins con nombres distintos, así que se
+  instalan desde el gestor de la distribución.
+- **URL del protocolo `asset`**: `asset://localhost/...` en Linux y
+  `http://asset.localhost/...` en Windows. `convertFileSrc` y la CSP cubren
+  ambos.
+- **Runtime**: WebView2 puede faltar en instalaciones antiguas de Windows 10; el
+  instalador NSIS/MSI descarga el bootstrapper oficial. Linux exige WebKitGTK
+  4.1.
+- **FFmpeg**: es un proceso externo en las dos plataformas. El DEB lo declara;
+  en Windows, Fedora, openSUSE y Arch se instala aparte.
+- **Rutas**: Windows entrega rutas verbatim al canonicalizar; se normalizan antes
+  de guardarlas. La lista de FFmpeg siempre usa `/`.
+- **Empaquetado**: los artefactos Linux se compilan en Ubuntu 22.04 (glibc 2.35)
+  para conservar compatibilidad; Windows usa NSIS y MSI.
+
+Flatpak no está implementado: el sandbox necesita un manifiesto, un runtime y
+acceso a archivos por portales; el selector de archivos actual usa GTK. Se
+documenta como trabajo futuro en el ADR 0006.
 
 ## Configuración
 
@@ -304,7 +353,9 @@ Precedencia:
 4. Defaults del código.
 
 El archivo rechaza claves desconocidas para que un error de tipeo no se ignore
-en silencio.
+en silencio. La GUI no lee `sonovia.toml`: usa `SynthesisConfig::default()` y
+guarda sus datos en el directorio de aplicación de Tauri. `SONOVIA_FFMPEG` y
+`SONOVIA_FFPROBE` se leen del entorno en las dos plataformas.
 
 ## Errores y códigos de salida
 
@@ -340,5 +391,10 @@ stderr junto al mensaje.
 - La base de datos guarda fragmentos de un capítulo a la vez; no hay una cola
   global de capítulos.
 - La reproducción es por capítulo y no encadena el siguiente automáticamente.
-- El shell no se empaqueta como instalador en esta etapa; se ejecuta con
-  `npm run tauri dev` o el binario de desarrollo compilado.
+- Los instaladores se generan en CI; no hay firma de código, así que Windows
+  SmartScreen puede advertir y el MSI no está firmado.
+- Windows se compila y prueba en CI, pero no se ha ejecutado manualmente en un
+  equipo Windows en esta etapa.
+- Flatpak queda pendiente por el sandbox y el acceso a archivos por portales.
+- FFmpeg no se distribuye dentro de la app: se instala aparte o se apunta con
+  `SONOVIA_FFMPEG`/`SONOVIA_FFPROBE`.
