@@ -13,6 +13,26 @@ use crate::store::SqliteStore;
 type ChapterRow = (i64, i64, String, String, i64);
 
 impl LibraryStore for SqliteStore {
+    fn books(&self) -> StoreResult<Vec<BookRecord>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT path, format, title, authors, language, publisher
+                 FROM books ORDER BY title IS NULL, title, path",
+            )
+            .map_err(|error| schema::storage("prepare book list", error))?;
+        let rows = statement
+            .query_map([], raw_book)
+            .map_err(|error| schema::storage("query books", error))?;
+
+        let mut books = Vec::new();
+        for row in rows {
+            let row = row.map_err(|error| schema::storage("read book", error))?;
+            books.push(book_from_row(row)?);
+        }
+        Ok(books)
+    }
+
     fn book_id(&self, path: &str) -> StoreResult<Option<BookId>> {
         let connection = self.connection()?;
         let id: Option<i64> = connection
@@ -41,20 +61,7 @@ impl LibraryStore for SqliteStore {
                 entity: "book",
                 id: book.get(),
             })?;
-        let format = DocumentFormat::parse(&format).ok_or_else(|| StoreError::Storage {
-            context: "read book format",
-            reason: format!("unknown format {format:?}"),
-        })?;
-        let authors: Vec<String> = serde_json::from_str(&authors)
-            .map_err(|error| schema::storage("decode authors", error))?;
-        Ok(BookRecord {
-            path,
-            format,
-            title,
-            authors,
-            language,
-            publisher,
-        })
+        book_from_row((path, format, title, authors, language, publisher))
     }
 
     fn chapters(&self, book: BookId) -> StoreResult<Vec<ChapterMeta>> {
@@ -111,6 +118,24 @@ fn raw_book(row: &rusqlite::Row<'_>) -> rusqlite::Result<BookRow> {
         row.get(4)?,
         row.get(5)?,
     ))
+}
+
+fn book_from_row(row: BookRow) -> StoreResult<BookRecord> {
+    let (path, format, title, authors, language, publisher) = row;
+    let format = DocumentFormat::parse(&format).ok_or_else(|| StoreError::Storage {
+        context: "read book format",
+        reason: format!("unknown format {format:?}"),
+    })?;
+    let authors: Vec<String> =
+        serde_json::from_str(&authors).map_err(|error| schema::storage("decode authors", error))?;
+    Ok(BookRecord {
+        path,
+        format,
+        title,
+        authors,
+        language,
+        publisher,
+    })
 }
 
 fn raw_chapter(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChapterRow> {

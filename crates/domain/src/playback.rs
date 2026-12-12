@@ -1,18 +1,17 @@
 //! Playback marks persisted per chapter.
 //!
 //! The player lives in the GUI stage; this contract only stores where a
-//! chapter should resume. Keeping it in the domain lets the CLI and the future
-//! desktop app share one source of truth.
+//! chapter should resume. The position is measured on the assembled chapter
+//! file, not on the synthesis fragments, because that is what the player
+//! seeks in.
 
 use crate::{ChapterId, StoreResult};
 
-/// Resume point inside a chapter.
+/// Resume point inside an assembled chapter file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaybackPosition {
-    /// Zero-based fragment where playback should start.
-    pub fragment_index: usize,
-    /// Offset inside that fragment, in milliseconds.
-    pub offset_ms: u64,
+    /// Offset from the start of the chapter, in milliseconds.
+    pub position_ms: u64,
 }
 
 /// Persistence of playback marks.

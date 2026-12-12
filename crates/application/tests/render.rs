@@ -4,14 +4,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sonovia_application::{
-    render_chapter, RenderConfig, RenderError, SpeechSynthesizer, SynthesisConfig,
+    render_chapter, render_document_chapter, DocumentRenderJob, RenderConfig, RenderError,
+    SpeechSynthesizer, SynthesisConfig,
 };
 use sonovia_domain::{
     AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, FragmentState,
-    TtsError,
+    LibraryStore, TtsError,
 };
 use sonovia_persistence::SqliteStore;
-use sonovia_test_support::FakeTtsEngine;
+use sonovia_test_support::{write_epub, EpubChapter, EpubSpec, EpubTocEntry, FakeTtsEngine};
 
 fn book() -> BookRecord {
     BookRecord {
@@ -259,4 +260,73 @@ async fn rejects_invalid_render_configuration() {
             ..
         })
     ));
+}
+
+#[tokio::test]
+async fn renders_a_chapter_straight_from_a_document() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("libro.epub");
+    let spec = EpubSpec {
+        chapters: vec![EpubChapter::new(
+            "c1",
+            "ch1.xhtml",
+            "Capítulo 1",
+            "<h1>Capítulo 1</h1><p>Uno. Dos. Tres.</p>",
+        )],
+        toc: vec![EpubTocEntry::chapter("Capítulo 1", "ch1.xhtml")],
+        ..EpubSpec::default()
+    };
+    write_epub(&path, &spec).expect("write EPUB fixture");
+    let source = std::fs::canonicalize(&path).expect("canonical path");
+
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let engine = Arc::new(FakeTtsEngine::new());
+    let outcome = render_document_chapter(DocumentRenderJob {
+        store: store.clone(),
+        synthesizer: synthesizer(engine.clone()),
+        path: &path,
+        chapter: 1,
+        config: &small_config(),
+    })
+    .await
+    .expect("document render");
+
+    assert_eq!(outcome.chapter.title, "Capítulo 1");
+    assert_eq!(outcome.report.newly_validated, outcome.report.fragments);
+    assert_eq!(engine.calls().len(), outcome.report.fragments);
+    assert!(outcome.report.fragments >= 3);
+    let book_id = store
+        .book_id(&source.to_string_lossy())
+        .expect("book lookup")
+        .expect("book stored");
+    assert_eq!(store.chapters(book_id).expect("chapters").len(), 1);
+}
+
+#[tokio::test]
+async fn reports_a_missing_document_chapter() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("libro.epub");
+    write_epub(
+        &path,
+        &EpubSpec {
+            chapters: vec![EpubChapter::new("c1", "ch1.xhtml", "Uno", "<p>Uno.</p>")],
+            toc: vec![EpubTocEntry::chapter("Uno", "ch1.xhtml")],
+            ..EpubSpec::default()
+        },
+    )
+    .expect("write EPUB fixture");
+
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let error = render_document_chapter(DocumentRenderJob {
+        store,
+        synthesizer: synthesizer(Arc::new(FakeTtsEngine::new())),
+        path: &path,
+        chapter: 9,
+        config: &small_config(),
+    })
+    .await
+    .expect_err("missing chapter");
+
+    assert!(matches!(error, RenderError::Document(_)));
+    assert_eq!(error.code(), "E_DOC_CHAPTER");
 }

@@ -268,16 +268,14 @@ pub struct ProgressArgs {
     #[arg(long, value_name = "FILE", default_value = "sonovia.db")]
     pub store: PathBuf,
 
-    /// Fragment index to save as the resume point.
-    #[arg(long, value_name = "N")]
-    pub fragment: Option<usize>,
-
-    /// Offset inside the fragment, in milliseconds. Requires `--fragment`.
-    #[arg(long = "offset-ms", value_name = "MS", requires = "fragment")]
-    pub offset_ms: Option<u64>,
+    /// Resume point inside the assembled chapter, in milliseconds.
+    ///
+    /// Omit it to read the stored value instead of writing.
+    #[arg(long = "position-ms", value_name = "MS")]
+    pub position_ms: Option<u64>,
 
     /// Remove the resume point instead of reading or writing it.
-    #[arg(long, conflicts_with_all = ["fragment", "offset_ms"])]
+    #[arg(long, conflicts_with = "position_ms")]
     pub clear: bool,
 
     /// Pretty-print the JSON output.
@@ -437,17 +435,14 @@ mod tests {
             "book.epub",
             "--chapter",
             "2",
-            "--fragment",
-            "4",
-            "--offset-ms",
+            "--position-ms",
             "900",
         ]);
         let Command::Progress(args) = cli.command else {
             panic!("expected progress command");
         };
         assert_eq!(args.chapter, 2);
-        assert_eq!(args.fragment, Some(4));
-        assert_eq!(args.offset_ms, Some(900));
+        assert_eq!(args.position_ms, Some(900));
 
         let cli = Cli::parse_from([
             "sonovia",

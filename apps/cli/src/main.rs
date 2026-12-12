@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use clap::Parser;
 use sonovia_application::{
-    assemble_book, extract_document_chapter, inspect_document, render_chapter, AssemblyError,
-    AssemblyJob, RenderConfig, RenderError, SpeechSynthesizer,
+    assemble_book, render_document_chapter, AssemblyError, AssemblyJob, DocumentRenderJob,
+    RenderConfig, RenderError, SpeechSynthesizer,
 };
 use sonovia_audio::FfmpegAudio;
 use sonovia_cli::cli::{
@@ -21,8 +21,8 @@ use sonovia_cli::config::{self, TtsJob, TtsSettings};
 use sonovia_cli::progress::{ProgressAction, ProgressError, ProgressOutput};
 use sonovia_cli::{documents, exit, json, runner};
 use sonovia_domain::{
-    AudiobookStore, BookRecord, ChapterRecord, DocumentError, LibraryStore, PlaybackPosition,
-    PlaybackStore, TtsEngine, TtsError, TtsResult,
+    AudiobookStore, DocumentError, LibraryStore, PlaybackPosition, PlaybackStore, TtsEngine,
+    TtsError, TtsResult,
 };
 use sonovia_persistence::SqliteStore;
 use sonovia_tts::{EdgeTtsEngine, RetryingEngine};
@@ -129,77 +129,42 @@ async fn run_render(args: RenderArgs) -> ExitCode {
         Ok(engine) => engine,
         Err(error) => return fail(&error),
     };
-
-    let outline = match inspect_document(&args.input) {
-        Ok(outline) => outline,
-        Err(error) => return fail_document(&error),
-    };
-    let content = match extract_document_chapter(&args.input, args.chapter) {
-        Ok(content) => content,
-        Err(error) => return fail_document(&error),
-    };
-    let source_path = match canonical_input(&args.input) {
-        Ok(path) => path,
-        Err(error) => return fail_document(&error),
-    };
-
-    let book = BookRecord {
-        path: source_path,
-        format: outline.format,
-        title: outline.metadata.title,
-        authors: outline.metadata.authors,
-        language: outline.metadata.language,
-        publisher: outline.metadata.publisher,
-    };
-    let summary = content.chapter;
-    let chapter = ChapterRecord {
-        index: summary.index,
-        parser_id: summary.id,
-        title: summary.title,
-        level: summary.level,
-        text: content.text,
-    };
-
-    let store: Arc<dyn AudiobookStore> = match SqliteStore::open(&args.store) {
-        Ok(store) => Arc::new(store),
-        Err(error) => return fail_render(&RenderError::Store(error)),
-    };
-    let book_id = match store.upsert_book(&book) {
-        Ok(book_id) => book_id,
-        Err(error) => return fail_render(&RenderError::Store(error)),
-    };
-    let chapter_id = match store.upsert_chapter(book_id, &chapter) {
-        Ok(chapter_id) => chapter_id,
-        Err(error) => return fail_render(&RenderError::Store(error)),
-    };
-
     let synthesizer = match SpeechSynthesizer::new(engine, settings.synthesis_config()) {
         Ok(synthesizer) => Arc::new(synthesizer),
         Err(error) => return fail(&error),
     };
+    let store: Arc<dyn AudiobookStore> = match SqliteStore::open(&args.store) {
+        Ok(store) => Arc::new(store),
+        Err(error) => return fail_render(&RenderError::Store(error)),
+    };
 
-    let report = match render_chapter(
+    let outcome = match render_document_chapter(DocumentRenderJob {
         store,
         synthesizer,
-        chapter_id,
-        &chapter.text,
-        &render_config,
-    )
+        path: &args.input,
+        chapter: args.chapter,
+        config: &render_config,
+    })
     .await
     {
-        Ok(report) => report,
+        Ok(outcome) => outcome,
         Err(error) => return fail_render(&error),
     };
 
-    let output = documents::RenderOutput::new(&book, &chapter, &report, &args.store);
+    let output = documents::RenderOutput::new(
+        &outcome.book,
+        &outcome.chapter,
+        &outcome.report,
+        &args.store,
+    );
     let json = match output.to_json(false) {
         Ok(json) => json,
         Err(error) => return fail_document(&error),
     };
     tracing::info!(
-        fragments = report.fragments,
-        newly_validated = report.newly_validated,
-        failed = report.failed,
+        fragments = outcome.report.fragments,
+        newly_validated = outcome.report.newly_validated,
+        failed = outcome.report.failed,
         "chapter rendered"
     );
 
@@ -310,11 +275,8 @@ fn update_position(
         store.clear_position(chapter.id)?;
         return Ok((ProgressAction::Clear, None));
     }
-    if let Some(fragment_index) = args.fragment {
-        let position = PlaybackPosition {
-            fragment_index,
-            offset_ms: args.offset_ms.unwrap_or(0),
-        };
+    if let Some(position_ms) = args.position_ms {
+        let position = PlaybackPosition { position_ms };
         store.save_position(chapter.id, &position)?;
         return Ok((ProgressAction::Set, Some(position)));
     }

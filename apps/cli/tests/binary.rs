@@ -500,15 +500,14 @@ fn progress_sets_shows_and_clears_the_resume_point() {
 
     let set = sonovia()
         .args(base)
-        .args(["--fragment", "1", "--offset-ms", "750"])
+        .args(["--position-ms", "750"])
         .stdin(Stdio::null())
         .output()
         .expect("binary runs");
     assert_eq!(set.status.code(), Some(0));
     let json: serde_json::Value = serde_json::from_slice(&set.stdout).expect("valid JSON");
     assert_eq!(json["action"], "set");
-    assert_eq!(json["position"]["fragment_index"], 1);
-    assert_eq!(json["position"]["offset_ms"], 750);
+    assert_eq!(json["position"]["position_ms"], 750);
 
     let shown = sonovia()
         .args(base)
@@ -517,7 +516,7 @@ fn progress_sets_shows_and_clears_the_resume_point() {
         .expect("binary runs");
     let json: serde_json::Value = serde_json::from_slice(&shown.stdout).expect("valid JSON");
     assert_eq!(json["action"], "show");
-    assert_eq!(json["position"]["offset_ms"], 750);
+    assert_eq!(json["position"]["position_ms"], 750);
 
     let cleared = sonovia()
         .args(base)

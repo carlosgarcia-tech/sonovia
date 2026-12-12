@@ -3,25 +3,23 @@
 use rusqlite::{params, OptionalExtension};
 use sonovia_domain::{ChapterId, PlaybackPosition, PlaybackStore, StoreError, StoreResult};
 
-use crate::row::{to_i64, to_usize, u64_to_i64};
+use crate::row::u64_to_i64;
 use crate::schema;
 use crate::store::SqliteStore;
 
 impl PlaybackStore for SqliteStore {
     fn save_position(&self, chapter: ChapterId, position: &PlaybackPosition) -> StoreResult<()> {
-        let fragment = to_i64("fragment index", position.fragment_index)?;
-        let offset = u64_to_i64("offset", position.offset_ms)?;
+        let position_ms = u64_to_i64("position", position.position_ms)?;
         let connection = self.connection()?;
         require_chapter(&connection, chapter)?;
         connection
             .execute(
-                "INSERT INTO playback_positions (chapter_id, fragment_index, offset_ms)
-                 VALUES (?1, ?2, ?3)
+                "INSERT INTO playback_positions (chapter_id, position_ms)
+                 VALUES (?1, ?2)
                  ON CONFLICT(chapter_id) DO UPDATE SET
-                     fragment_index = excluded.fragment_index,
-                     offset_ms = excluded.offset_ms,
+                     position_ms = excluded.position_ms,
                      updated_at = datetime('now')",
-                params![chapter.get(), fragment, offset],
+                params![chapter.get(), position_ms],
             )
             .map_err(|error| schema::storage("save playback position", error))?;
         Ok(())
@@ -29,25 +27,24 @@ impl PlaybackStore for SqliteStore {
 
     fn position(&self, chapter: ChapterId) -> StoreResult<Option<PlaybackPosition>> {
         let connection = self.connection()?;
-        let row: Option<(i64, i64)> = connection
+        let position: Option<i64> = connection
             .query_row(
-                "SELECT fragment_index, offset_ms
-                 FROM playback_positions WHERE chapter_id = ?1",
+                "SELECT position_ms FROM playback_positions WHERE chapter_id = ?1",
                 [chapter.get()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .optional()
             .map_err(|error| schema::storage("read playback position", error))?;
-        row.map(|(fragment, offset)| {
-            Ok(PlaybackPosition {
-                fragment_index: to_usize("fragment index", fragment)?,
-                offset_ms: u64::try_from(offset).map_err(|_| StoreError::Storage {
-                    context: "read playback offset",
-                    reason: format!("offset {offset} is negative"),
-                })?,
+        position
+            .map(|position_ms| {
+                u64::try_from(position_ms)
+                    .map(|position_ms| PlaybackPosition { position_ms })
+                    .map_err(|_| StoreError::Storage {
+                        context: "read playback position",
+                        reason: format!("position {position_ms} is negative"),
+                    })
             })
-        })
-        .transpose()
+            .transpose()
     }
 
     fn clear_position(&self, chapter: ChapterId) -> StoreResult<()> {

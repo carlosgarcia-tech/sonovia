@@ -48,6 +48,7 @@ pub fn code_for_render(error: &RenderError) -> u8 {
         RenderError::EmptyChapter => EMPTY_TEXT,
         RenderError::Tts(error) => code_for(error),
         RenderError::Store(_) => STORE,
+        RenderError::Document(error) => code_for_document(error),
         RenderError::Worker(_) => SYNTHESIS,
     }
 }
@@ -143,6 +144,12 @@ mod tests {
             9
         );
         assert_eq!(code_for_render(&RenderError::Worker("x".to_owned())), 6);
+        assert_eq!(
+            code_for_render(&RenderError::Document(
+                sonovia_domain::DocumentError::UnsupportedFormat("x".to_owned())
+            )),
+            8
+        );
     }
 
     #[test]

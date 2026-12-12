@@ -49,10 +49,8 @@ pub struct ProgressChapter {
 /// Resume point block of the progress contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressPosition {
-    /// Zero-based fragment where playback should start.
-    pub fragment_index: usize,
-    /// Offset inside that fragment, in milliseconds.
-    pub offset_ms: u64,
+    /// Offset from the start of the assembled chapter, in milliseconds.
+    pub position_ms: u64,
 }
 
 impl ProgressOutput {
@@ -73,8 +71,7 @@ impl ProgressOutput {
                 title: chapter.title.clone(),
             },
             position: position.map(|position| ProgressPosition {
-                fragment_index: position.fragment_index,
-                offset_ms: position.offset_ms,
+                position_ms: position.position_ms,
             }),
         }
     }
@@ -144,17 +141,13 @@ mod tests {
             ProgressAction::Set,
             "/tmp/book.epub",
             &chapter(),
-            Some(PlaybackPosition {
-                fragment_index: 4,
-                offset_ms: 900,
-            }),
+            Some(PlaybackPosition { position_ms: 900 }),
         );
         let json = serde_json::to_value(&output).expect("progress output serializes");
         assert_eq!(json["schema_version"], 1);
         assert_eq!(json["action"], "set");
         assert_eq!(json["chapter"]["index"], 2);
-        assert_eq!(json["position"]["fragment_index"], 4);
-        assert_eq!(json["position"]["offset_ms"], 900);
+        assert_eq!(json["position"]["position_ms"], 900);
 
         let bytes = output.to_json(false).expect("json bytes");
         assert!(bytes.ends_with(b"\n"));
