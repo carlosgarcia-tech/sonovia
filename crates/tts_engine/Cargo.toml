@@ -1,12 +1,19 @@
 [package]
 name = "sonovia-tts"
-description = "Edge TTS engine adapter, timeouts and retries for Sonovia"
+description = "Edge TTS engine adapter, local offline engine, timeouts and retries for Sonovia"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+
+[features]
+default = []
+# The offline engine links sherpa-onnx, which bundles espeak-ng (GPLv3).
+# It stays off by default so the regular Sonovia build remains MIT-only and
+# the distributed binary only becomes GPLv3 when this feature is compiled in.
+local = ["dep:mp3lame-encoder", "dep:sherpa-onnx"]
 
 [lints]
 workspace = true
@@ -15,9 +22,13 @@ workspace = true
 sonovia-domain.workspace = true
 async-trait.workspace = true
 edge-tts-rust.workspace = true
+mp3lame-encoder = { workspace = true, optional = true }
+sherpa-onnx = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+sonovia-audio.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
