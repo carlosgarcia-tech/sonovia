@@ -186,7 +186,8 @@ impl AppState {
         *self
             .synthesizer
             .write()
-            .expect("the synthesizer lock is not poisoned by a panic in a writer") = Some(synthesizer);
+            .expect("the synthesizer lock is not poisoned by a panic in a writer") =
+            Some(synthesizer);
         Ok(())
     }
 
@@ -337,7 +338,10 @@ mod tests {
         assert!(!control.is_cancelled());
 
         state.cancel_download();
-        assert!(control.is_cancelled(), "the running download is told to stop");
+        assert!(
+            control.is_cancelled(),
+            "the running download is told to stop"
+        );
     }
 
     #[test]
