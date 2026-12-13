@@ -11,6 +11,13 @@ import {
 import { ENGINE_OPTIONS, engineLabel, voiceSummary } from "./engine";
 import { renderLicenseNotices } from "./licenses";
 import {
+  downloadDetail,
+  downloadPercent,
+  formatBytes,
+  isCancelledDownload,
+  isMissingModelsError,
+} from "./model-download";
+import {
   isAssemblingBook,
   isBusy,
   isRenderingBook,
@@ -36,6 +43,8 @@ import type {
   ChapterView,
   DocumentInfo,
   EngineChoice,
+  ModelStatus,
+  RenderSummary,
 } from "./types";
 
 const PROGRESS_POLL_MS = 1_500;
@@ -71,6 +80,13 @@ interface Elements {
   licensesButton: HTMLButtonElement;
   licensesDialog: HTMLDialogElement;
   licensesContent: HTMLElement;
+  downloadDialog: HTMLDialogElement;
+  downloadIntro: HTMLParagraphElement;
+  downloadDetail: HTMLParagraphElement;
+  downloadProgress: HTMLProgressElement;
+  downloadError: HTMLParagraphElement;
+  downloadCancel: HTMLButtonElement;
+  downloadStart: HTMLButtonElement;
 }
 
 interface ActiveTrack {
@@ -111,6 +127,13 @@ export function collectElements(): Elements {
     licensesButton: element("licenses-button", HTMLButtonElement),
     licensesDialog: element("licenses-dialog", HTMLDialogElement),
     licensesContent: element("licenses-content", HTMLElement),
+    downloadDialog: element("download-dialog", HTMLDialogElement),
+    downloadIntro: element("download-intro", HTMLParagraphElement),
+    downloadDetail: element("download-detail", HTMLParagraphElement),
+    downloadProgress: element("download-progress", HTMLProgressElement),
+    downloadError: element("download-error", HTMLParagraphElement),
+    downloadCancel: element("download-cancel", HTMLButtonElement),
+    downloadStart: element("download-start", HTMLButtonElement),
   };
 }
 
@@ -241,14 +264,158 @@ export class App {
       return;
     }
     try {
-      await this.backend.setEngine(requested);
-      this.engine = requested;
-      this.showStatus(`Voz: ${engineLabel(requested)}.`);
+      await this.applyEngine(requested);
     } catch (error) {
       this.elements.engineSelect.value = previous;
-      this.showError(errorMessage(error));
+      if (requested === "local" && isMissingModelsError(error) && (await this.offerModels())) {
+        try {
+          await this.applyEngine("local");
+        } catch (retryError) {
+          this.elements.engineSelect.value = this.engine;
+          this.showError(errorMessage(retryError));
+        }
+      } else if (!isMissingModelsError(error)) {
+        this.showError(errorMessage(error));
+      }
     } finally {
       this.finishOperation();
+    }
+  }
+
+  /** Applies an engine the shell has already accepted. */
+  private async applyEngine(engine: EngineChoice): Promise<void> {
+    await this.backend.setEngine(engine);
+    this.engine = engine;
+    this.elements.engineSelect.value = engine;
+    this.renderGlobalControls();
+    this.showStatus(`Voz: ${engineLabel(engine)}.`);
+  }
+
+  /**
+   * Offers to download the offline voices when the switch failed because they
+   * are missing.
+   *
+   * Resolves `true` only when the voices are installed; the caller then retries
+   * the switch. Cancelling or failing leaves the engine untouched and shows
+   * the size and the progress in a modal dialog, never in the global status.
+   */
+  private async offerModels(): Promise<boolean> {
+    let status: ModelStatus;
+    try {
+      status = await this.backend.modelStatus();
+    } catch (error) {
+      this.showError(errorMessage(error));
+      return false;
+    }
+    if (status.installed) {
+      return true;
+    }
+
+    const dialog = this.elements.downloadDialog;
+    this.elements.downloadIntro.textContent =
+      `Son necesarios ${formatBytes(status.required_bytes)}. ` +
+      "Se descargan desde GitHub y se verifica su integridad con SHA-256.";
+    this.elements.downloadDetail.textContent = "";
+    this.elements.downloadError.hidden = true;
+    this.elements.downloadProgress.hidden = true;
+    this.elements.downloadProgress.value = 0;
+    dialog.showModal();
+
+    try {
+      let cancelLabel = "Ahora no";
+      for (;;) {
+        const start = await this.promptDownload(cancelLabel);
+        if (!start) {
+          return false;
+        }
+        try {
+          await this.runDownload();
+          return true;
+        } catch (error) {
+          if (isCancelledDownload(error)) {
+            this.showStatus("Descarga cancelada.");
+            return false;
+          }
+          this.elements.downloadError.textContent = errorMessage(error);
+          this.elements.downloadError.hidden = false;
+          cancelLabel = "Cerrar";
+        }
+      }
+    } finally {
+      this.elements.downloadStart.onclick = null;
+      this.elements.downloadCancel.onclick = null;
+      dialog.oncancel = null;
+      if (dialog.open) {
+        dialog.close();
+      }
+    }
+  }
+
+  /** Waits for the dialog buttons. `true` means start (or retry). */
+  private promptDownload(cancelLabel: string): Promise<boolean> {
+    const start = this.elements.downloadStart;
+    const cancel = this.elements.downloadCancel;
+    const dialog = this.elements.downloadDialog;
+    start.disabled = false;
+    start.textContent = cancelLabel === "Cerrar" ? "Reintentar" : "Descargar";
+    cancel.disabled = false;
+    cancel.textContent = cancelLabel;
+    this.elements.downloadProgress.hidden = true;
+    return new Promise<boolean>((resolve) => {
+      const finish = (value: boolean) => {
+        start.onclick = null;
+        cancel.onclick = null;
+        dialog.oncancel = null;
+        resolve(value);
+      };
+      start.onclick = () => finish(true);
+      cancel.onclick = () => finish(false);
+      dialog.oncancel = (event) => {
+        event.preventDefault();
+        finish(false);
+      };
+    });
+  }
+
+  /** Runs the download with live progress and a working cancel button. */
+  private async runDownload(): Promise<void> {
+    const start = this.elements.downloadStart;
+    const cancel = this.elements.downloadCancel;
+    const dialog = this.elements.downloadDialog;
+    const progress = this.elements.downloadProgress;
+    start.disabled = true;
+    cancel.disabled = false;
+    cancel.textContent = "Cancelar";
+    progress.hidden = false;
+    progress.value = 0;
+    this.elements.downloadError.hidden = true;
+    this.elements.downloadDetail.textContent = "Conectando…";
+
+    const cancelDownload = () => {
+      cancel.disabled = true;
+      this.elements.downloadDetail.textContent = "Cancelando…";
+      void this.backend.cancelModelDownload();
+    };
+    cancel.onclick = cancelDownload;
+    dialog.oncancel = (event) => {
+      event.preventDefault();
+      cancelDownload();
+    };
+
+    try {
+      const status = await this.backend.downloadModels((model) => {
+        progress.value = downloadPercent(model);
+        this.elements.downloadDetail.textContent = downloadDetail(model);
+      });
+      progress.value = 100;
+      this.elements.downloadDetail.textContent =
+        `${formatBytes(status.total_bytes)} instalados.`;
+      this.showStatus("Voces sin conexión instaladas.");
+    } finally {
+      start.disabled = false;
+      cancel.disabled = false;
+      cancel.onclick = null;
+      dialog.oncancel = null;
     }
   }
 
@@ -330,7 +497,18 @@ export class App {
     this.showProgressStatus("Preparando fragmentos…", "", null);
     this.startProgressPolling(bookPath, chapter);
     try {
-      const summary = await this.backend.renderChapter(bookPath, chapter);
+      let summary: RenderSummary;
+      try {
+        summary = await this.backend.renderChapter(bookPath, chapter);
+      } catch (error) {
+        // The stored voice is local but its models were removed or never
+        // downloaded: offer the download and retry the same chapter once.
+        if (!isMissingModelsError(error) || !(await this.offerModels())) {
+          throw error;
+        }
+        this.showProgressStatus("Preparando fragmentos…", "", null);
+        summary = await this.backend.renderChapter(bookPath, chapter);
+      }
       this.outline = null;
       this.elements.outlinePanel.hidden = true;
       await this.refreshLibrary(bookPath);
