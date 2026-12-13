@@ -23,6 +23,7 @@ mod error;
 mod language;
 mod library;
 mod playback;
+mod render;
 mod settings;
 mod store;
 mod store_error;
@@ -39,6 +40,7 @@ pub use error::{TtsError, TtsResult};
 pub use language::Language;
 pub use library::{ChapterMeta, LibraryStore};
 pub use playback::{PlaybackPosition, PlaybackStore};
+pub use render::{RenderProfile, RenderStamp};
 pub use settings::SettingsStore;
 pub use store::{
     AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, FragmentId, FragmentRecord,

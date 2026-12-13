@@ -4,7 +4,8 @@ use async_trait::async_trait;
 
 use crate::{AudioFormat, AudioOutput, BoundaryKind, Language, TtsError, TtsResult};
 
-/// Short Edge voice name, for example `es-MX-DaliaNeural`.
+/// Voice name understood by the configured engine, for example
+/// `es-MX-DaliaNeural` for Edge or `es_MX-claude-high` for the offline engine.
 ///
 /// The value is trimmed and validated at construction time so an empty or
 /// control-character voice cannot reach an engine.
@@ -20,6 +21,16 @@ impl VoiceId {
     /// Built-in English narration voice.
     pub fn english_default() -> Self {
         Self("en-US-AvaMultilingualNeural".to_owned())
+    }
+
+    /// Offline Spanish voice, the only one the local engine can load.
+    pub fn spanish_local() -> Self {
+        Self("es_MX-claude-high".to_owned())
+    }
+
+    /// Offline English voice, the only one the local engine can load.
+    pub fn english_local() -> Self {
+        Self("en_US-libritts_r-medium".to_owned())
     }
 
     /// Validates and stores a voice name.
