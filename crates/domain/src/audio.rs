@@ -44,7 +44,8 @@ pub struct BoundaryEvent {
 /// Supported MP3 output profiles.
 ///
 /// The variants are named after their intended use instead of repeating the
-/// sampling rate in the type. Each one maps to an Edge TTS output format.
+/// sampling rate in the type. Edge maps most of them to its own output
+/// formats; the offline engine has a single, fixed profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AudioFormat {
     /// 24 kHz, 48 kbps. The size of a WhatsApp voice note.
@@ -56,16 +57,22 @@ pub enum AudioFormat {
     Mp3High,
     /// 48 kHz, 192 kbps. Largest files; useful for editing.
     Mp3Studio,
+    /// 22.05 kHz, 96 kbps. Fixed profile of the offline CPU engine.
+    Mp3Local,
 }
 
 impl AudioFormat {
     /// Edge TTS `outputFormat` string for this profile.
-    pub const fn edge_name(self) -> &'static str {
+    ///
+    /// Returns `None` for profiles only the offline engine can produce, so the
+    /// Edge adapter can reject them instead of silently using another quality.
+    pub const fn edge_output_format(self) -> Option<&'static str> {
         match self {
-            Self::Mp3Voice => "audio-24khz-48kbitrate-mono-mp3",
-            Self::Mp3Balanced => "audio-24khz-96kbitrate-mono-mp3",
-            Self::Mp3High => "audio-48khz-96kbitrate-mono-mp3",
-            Self::Mp3Studio => "audio-48khz-192kbitrate-mono-mp3",
+            Self::Mp3Voice => Some("audio-24khz-48kbitrate-mono-mp3"),
+            Self::Mp3Balanced => Some("audio-24khz-96kbitrate-mono-mp3"),
+            Self::Mp3High => Some("audio-48khz-96kbitrate-mono-mp3"),
+            Self::Mp3Studio => Some("audio-48khz-192kbitrate-mono-mp3"),
+            Self::Mp3Local => None,
         }
     }
 
@@ -76,6 +83,7 @@ impl AudioFormat {
             Self::Mp3Balanced => "mp3-24k-96k",
             Self::Mp3High => "mp3-48k-96k",
             Self::Mp3Studio => "mp3-48k-192k",
+            Self::Mp3Local => "mp3-22k-96k",
         }
     }
 
@@ -94,6 +102,7 @@ impl AudioFormat {
             "mp3-24k-96k" | "audio-24khz-96kbitrate-mono-mp3" => Some(Self::Mp3Balanced),
             "mp3-48k-96k" | "audio-48khz-96kbitrate-mono-mp3" => Some(Self::Mp3High),
             "mp3-48k-192k" | "audio-48khz-192kbitrate-mono-mp3" => Some(Self::Mp3Studio),
+            "mp3-22k-96k" => Some(Self::Mp3Local),
             _ => None,
         }
     }
@@ -135,9 +144,31 @@ mod tests {
             AudioFormat::Mp3Studio,
         ] {
             assert_eq!(AudioFormat::parse(format.config_name()), Some(format));
-            assert_eq!(AudioFormat::parse(format.edge_name()), Some(format));
+            let edge_name = format
+                .edge_output_format()
+                .expect("edge can produce this profile");
+            assert_eq!(AudioFormat::parse(edge_name), Some(format));
             assert_eq!(format.extension(), "mp3");
         }
+        assert_eq!(
+            AudioFormat::parse(AudioFormat::Mp3Local.config_name()),
+            Some(AudioFormat::Mp3Local)
+        );
+        assert_eq!(AudioFormat::Mp3Local.extension(), "mp3");
+    }
+
+    #[test]
+    fn only_the_offline_profile_is_missing_from_edge() {
+        for format in [
+            AudioFormat::Mp3Voice,
+            AudioFormat::Mp3Balanced,
+            AudioFormat::Mp3High,
+            AudioFormat::Mp3Studio,
+        ] {
+            assert!(format.edge_output_format().is_some());
+        }
+        assert!(AudioFormat::Mp3Local.edge_output_format().is_none());
+        assert_eq!(AudioFormat::Mp3Local.config_name(), "mp3-22k-96k");
     }
 
     #[test]

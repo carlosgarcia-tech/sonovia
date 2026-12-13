@@ -77,6 +77,7 @@ pub fn code_for(error: &TtsError) -> u8 {
         TtsError::EmptyText => EMPTY_TEXT,
         TtsError::InvalidConfig { .. } | TtsError::UnsupportedLanguage(_) => CONFIG,
         TtsError::EngineUnavailable(_) | TtsError::Network(_) | TtsError::Timeout(_) => ENGINE,
+        TtsError::LocalModelUnavailable { .. } => ENGINE,
         TtsError::Synthesis(_) => SYNTHESIS,
         TtsError::Io(_) => IO,
     }
@@ -104,6 +105,13 @@ mod tests {
             3
         );
         assert_eq!(code_for(&TtsError::EngineUnavailable("x".to_owned())), 5);
+        assert_eq!(
+            code_for(&TtsError::LocalModelUnavailable {
+                voice: "es_MX-claude-high".to_owned(),
+                reason: "missing model.onnx".to_owned()
+            }),
+            5
+        );
         assert_eq!(code_for(&TtsError::Network("x".to_owned())), 5);
         assert_eq!(code_for(&TtsError::Timeout(Duration::from_secs(1))), 5);
         assert_eq!(code_for(&TtsError::Synthesis("x".to_owned())), 6);
