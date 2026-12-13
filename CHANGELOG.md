@@ -15,6 +15,12 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
   desconocido se reporta como `E_STORE_CORRUPT` en vez de caer a Edge en
   silencio.
 
+### Changed
+
+- Concurrencia del render por defecto de 2 a 4, medida con Edge real: la
+  mediana baja de 407,6 s a 129,9 s en un capítulo de 26 fragmentos sin
+  aumentar reintentos. Ver ADR `0009-render-concurrency.md`.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

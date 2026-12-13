@@ -29,7 +29,10 @@ pub struct RenderConfig {
 impl Default for RenderConfig {
     fn default() -> Self {
         Self {
-            concurrency: 2,
+            // Measured with 26 real Edge fragments on a clean database: four
+            // workers halved the wall time of two and kept retries flat, while
+            // six and eight raised p95 latency and retries. See ADR 0009.
+            concurrency: 4,
             max_segment_chars: DEFAULT_MAX_SEGMENT_CHARS,
             max_attempts: 3,
         }
@@ -270,7 +273,7 @@ mod tests {
     #[test]
     fn defaults_are_valid_and_bounded() {
         let config = RenderConfig::default();
-        assert_eq!(config.concurrency, 2);
+        assert_eq!(config.concurrency, 4);
         assert_eq!(config.max_attempts, 3);
         assert_eq!(config.max_segment_chars, DEFAULT_MAX_SEGMENT_CHARS);
         config.validate().expect("defaults are valid");

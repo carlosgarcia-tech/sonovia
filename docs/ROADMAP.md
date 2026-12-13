@@ -95,6 +95,17 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
   páginas.
 - ADR `0008-pdf-chapter-sizing.md`.
 
+## Etapa 9 — Optimización del render (en curso)
+
+- Medición del render con 26 fragmentos y el motor Edge real: tiempo total,
+  percentiles por llamada, reintentos y tiempo fuera de red.
+- Concurrencia por defecto de 2 a 4; 6 y 8 se descartaron por subir los
+  reintentos y el p50 por fragmento.
+- ADR `0009-render-concurrency.md`.
+- Pendiente: comprobar el paralelismo real, el coste de la conexión, los
+  timeouts, el reintento explícito de fragmentos agotados y la reproducción
+  mientras se renderiza.
+
 ## Fuera de alcance por ahora
 
 - OCR de libros escaneados.
