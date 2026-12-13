@@ -9,6 +9,7 @@ mod library;
 mod playback;
 mod row;
 mod schema;
+mod settings;
 mod store;
 
 pub use schema::SCHEMA_VERSION;
