@@ -3,10 +3,12 @@
 use std::collections::HashSet;
 
 use sonovia_domain::{
-    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, FragmentId,
-    FragmentState, LibraryStore, PlaybackPosition, PlaybackStore, StoreError,
+    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, EngineChoice,
+    FragmentId, FragmentState, LibraryStore, PlaybackPosition, PlaybackStore, RenderProfile,
+    RenderStamp, StoreError, VoiceId,
 };
 use sonovia_persistence::SqliteStore;
+use sonovia_test_support::edge_stamp as stamp;
 
 fn book() -> BookRecord {
     BookRecord {
@@ -55,7 +57,7 @@ fn persists_fragments_across_reopen() {
         assert_eq!(fragments.len(), 2);
         assert!(store.claim_fragment(fragments[0].id, 3).expect("claim"));
         store
-            .mark_validated(fragments[0].id, b"audio", Some(500))
+            .mark_validated(fragments[0].id, b"audio", Some(500), &stamp())
             .expect("validate");
         (chapter_id, fragments[0].id)
     };
@@ -108,7 +110,7 @@ fn sync_fragments_preserves_validated_work() {
     let first = fragments[0].id;
     assert!(store.claim_fragment(first, 3).expect("claim"));
     store
-        .mark_validated(first, b"audio", Some(500))
+        .mark_validated(first, b"audio", Some(500), &stamp())
         .expect("validate");
 
     let again = store
@@ -133,7 +135,7 @@ fn changing_chapter_text_invalidates_previous_fragments() {
         .expect("sync");
     assert!(store.claim_fragment(old[0].id, 3).expect("claim"));
     store
-        .mark_validated(old[0].id, b"audio", Some(500))
+        .mark_validated(old[0].id, b"audio", Some(500), &stamp())
         .expect("validate");
     let old_ids: HashSet<i64> = old.iter().map(|fragment| fragment.id.get()).collect();
 
@@ -166,7 +168,7 @@ fn sync_fragments_invalidates_text_changes_even_without_chapter_update() {
         .expect("sync");
     assert!(store.claim_fragment(old[0].id, 3).expect("claim"));
     store
-        .mark_validated(old[0].id, b"audio", Some(500))
+        .mark_validated(old[0].id, b"audio", Some(500), &stamp())
         .expect("validate");
 
     let fresh = store
@@ -228,7 +230,7 @@ fn failed_fragments_can_be_retried_and_clear_audio() {
 
     assert!(store.claim_fragment(fragment.id, 2).expect("retry"));
     store
-        .mark_validated(fragment.id, b"audio", Some(10))
+        .mark_validated(fragment.id, b"audio", Some(10), &stamp())
         .expect("validate");
     assert_eq!(
         store.audio(fragment.id).expect("audio"),
@@ -256,7 +258,7 @@ fn marking_unknown_fragments_is_not_found() {
     let missing = FragmentId::new(999);
 
     assert!(matches!(
-        store.mark_validated(missing, b"x", None),
+        store.mark_validated(missing, b"x", None, &stamp()),
         Err(StoreError::NotFound {
             entity: "fragment",
             id: 999
@@ -349,4 +351,120 @@ fn lists_books_and_chapters_without_loading_text() {
         chapter_id
     );
     assert!(store.chapter(book_id, 2).expect("missing").is_none());
+}
+
+#[test]
+fn records_the_engine_and_voice_that_produced_each_fragment() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let (_, chapter_id) = seed(&store);
+    let fragments = store
+        .sync_fragments(chapter_id, &texts(&["uno."]))
+        .expect("sync");
+    assert!(store.claim_fragment(fragments[0].id, 3).expect("claim"));
+
+    let stamp = RenderStamp::new(EngineChoice::Local, VoiceId::spanish_local());
+    store
+        .mark_validated(fragments[0].id, b"audio", Some(500), &stamp)
+        .expect("validate");
+
+    let stored = store.fragments(chapter_id).expect("fragments");
+    assert_eq!(stored[0].engine, Some(EngineChoice::Local));
+    assert_eq!(stored[0].voice, Some(VoiceId::spanish_local()));
+}
+
+#[test]
+fn a_chapter_profile_tracks_when_the_chapter_starts_rendering() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let (_, chapter_id) = seed(&store);
+
+    assert_eq!(
+        store.chapter_profile(chapter_id).expect("profile"),
+        None,
+        "a chapter without audio and without a profile has not started"
+    );
+
+    let profile = RenderProfile::new(
+        EngineChoice::Local,
+        VoiceId::spanish_local(),
+        VoiceId::english_local(),
+    );
+    store
+        .set_chapter_profile(chapter_id, &profile)
+        .expect("write profile");
+    assert_eq!(
+        store.chapter_profile(chapter_id).expect("profile"),
+        Some(profile)
+    );
+
+    // Audio rendered before schema v4 has no profile; it must read as Edge.
+    let legacy_store = SqliteStore::open_in_memory().expect("store");
+    let (_, legacy_chapter) = seed(&legacy_store);
+    let fragments = legacy_store
+        .sync_fragments(legacy_chapter, &texts(&["uno."]))
+        .expect("sync");
+    assert!(legacy_store
+        .claim_fragment(fragments[0].id, 3)
+        .expect("claim"));
+    legacy_store
+        .mark_validated(fragments[0].id, b"audio", Some(500), &stamp())
+        .expect("validate");
+    assert_eq!(
+        legacy_store
+            .chapter_profile(legacy_chapter)
+            .expect("profile"),
+        Some(RenderProfile::legacy_edge())
+    );
+}
+
+#[test]
+fn an_unknown_stored_engine_is_reported_as_corruption() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("library.db");
+    let store = SqliteStore::open(&path).expect("open");
+    let (_, chapter_id) = seed(&store);
+    store
+        .set_chapter_profile(
+            chapter_id,
+            &RenderProfile::new(
+                EngineChoice::Local,
+                VoiceId::spanish_local(),
+                VoiceId::english_local(),
+            ),
+        )
+        .expect("write profile");
+
+    let connection = rusqlite::Connection::open(&path).expect("raw connection");
+    connection
+        .execute(
+            "UPDATE chapters SET render_engine = 'magic' WHERE id = ?1",
+            [chapter_id.get()],
+        )
+        .expect("corrupt the engine");
+
+    let error = store
+        .chapter_profile(chapter_id)
+        .expect_err("unknown engine must not be accepted");
+    assert_eq!(error.code(), "E_STORE_CORRUPT");
+}
+
+#[test]
+fn writing_the_profile_of_a_missing_chapter_fails() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let error = store
+        .set_chapter_profile(
+            ChapterId::new(404),
+            &RenderProfile::new(
+                EngineChoice::Edge,
+                VoiceId::spanish_default(),
+                VoiceId::english_default(),
+            ),
+        )
+        .expect_err("unknown chapter");
+    assert!(matches!(
+        error,
+        StoreError::NotFound {
+            entity: "chapter",
+            id: 404
+        }
+    ));
 }

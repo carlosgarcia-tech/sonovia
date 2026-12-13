@@ -1,5 +1,6 @@
 use sonovia_domain::{
-    AudioFormat, BoundaryKind, Language, TextProfile, TtsError, TtsOptions, TtsResult, VoiceId,
+    AudioFormat, BoundaryKind, EngineChoice, Language, TextProfile, TtsError, TtsOptions,
+    TtsResult, VoiceId,
 };
 
 /// Language selection for one synthesis.
@@ -46,6 +47,8 @@ impl LanguageChoice {
 /// Settings for the synthesis use case.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SynthesisConfig {
+    /// Engine the caller selected; it never changes on its own.
+    pub engine: EngineChoice,
     /// Normalization profile.
     pub profile: TextProfile,
     /// Automatic or forced language.
@@ -73,6 +76,7 @@ pub struct SynthesisConfig {
 impl Default for SynthesisConfig {
     fn default() -> Self {
         Self {
+            engine: EngineChoice::Edge,
             profile: TextProfile::Book,
             language: LanguageChoice::Auto,
             spanish_voice: VoiceId::spanish_default(),
@@ -89,12 +93,25 @@ impl Default for SynthesisConfig {
 }
 
 impl SynthesisConfig {
+    /// Configuration for the offline engine, which has fixed voices, a fixed
+    /// audio profile and no prosody controls.
+    pub fn offline() -> Self {
+        Self {
+            engine: EngineChoice::Local,
+            spanish_voice: VoiceId::spanish_local(),
+            english_voice: VoiceId::english_local(),
+            format: AudioFormat::Mp3Local,
+            ..Self::default()
+        }
+    }
+
     /// Validates thresholds, limits and prosody.
     ///
     /// # Errors
     ///
-    /// Returns [`TtsError::InvalidConfig`] when a value is out of range or a
-    /// voice/prosody setting is malformed.
+    /// Returns [`TtsError::InvalidConfig`] when a value is out of range, a
+    /// voice/prosody setting is malformed, or the offline engine is asked for
+    /// something it cannot produce.
     pub fn validate(&self) -> TtsResult<()> {
         if !(0.0..=1.0).contains(&self.english_ratio_threshold) {
             return Err(TtsError::InvalidConfig {
@@ -109,7 +126,38 @@ impl SynthesisConfig {
             });
         }
         self.options_for(self.spanish_voice.clone()).validate()?;
-        self.options_for(self.english_voice.clone()).validate()
+        self.options_for(self.english_voice.clone()).validate()?;
+        if self.engine == EngineChoice::Local {
+            self.validate_offline_settings()?;
+        }
+        Ok(())
+    }
+
+    /// The offline engine has one audio profile and no prosody controls.
+    fn validate_offline_settings(&self) -> TtsResult<()> {
+        if self.format != AudioFormat::Mp3Local {
+            return Err(TtsError::InvalidConfig {
+                field: "format",
+                reason: format!(
+                    "the offline engine produces {}, got {}",
+                    AudioFormat::Mp3Local.config_name(),
+                    self.format.config_name()
+                ),
+            });
+        }
+        for (field, value, neutral) in [
+            ("rate", self.rate.as_str(), "+0%"),
+            ("volume", self.volume.as_str(), "+0%"),
+            ("pitch", self.pitch.as_str(), "+0Hz"),
+        ] {
+            if value != neutral {
+                return Err(TtsError::InvalidConfig {
+                    field,
+                    reason: format!("the offline engine only supports {neutral}, got {value:?}"),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Builds engine options for one voice, keeping the shared settings.
@@ -159,12 +207,69 @@ mod tests {
     #[test]
     fn defaults_are_audiobook_oriented() {
         let config = SynthesisConfig::default();
+        assert_eq!(config.engine, EngineChoice::Edge);
         assert_eq!(config.profile, TextProfile::Book);
         assert_eq!(config.language, LanguageChoice::Auto);
         assert_eq!(config.format, AudioFormat::Mp3Balanced);
         assert_eq!(config.boundary, BoundaryKind::Sentence);
         assert_eq!(config.max_text_chars, 200_000);
         config.validate().expect("defaults are valid");
+    }
+
+    #[test]
+    fn the_offline_preset_is_coherent() {
+        let config = SynthesisConfig::offline();
+        assert_eq!(config.engine, EngineChoice::Local);
+        assert_eq!(config.spanish_voice, VoiceId::spanish_local());
+        assert_eq!(config.english_voice, VoiceId::english_local());
+        assert_eq!(config.format, AudioFormat::Mp3Local);
+        assert_eq!(config.rate, "+0%");
+        config.validate().expect("the preset is valid");
+    }
+
+    #[test]
+    fn the_offline_engine_rejects_settings_it_cannot_honour() {
+        let config = SynthesisConfig {
+            format: AudioFormat::Mp3Balanced,
+            ..SynthesisConfig::offline()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(TtsError::InvalidConfig {
+                field: "format",
+                ..
+            })
+        ));
+
+        let config = SynthesisConfig {
+            rate: "+10%".to_owned(),
+            ..SynthesisConfig::offline()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(TtsError::InvalidConfig { field: "rate", .. })
+        ));
+
+        let config = SynthesisConfig {
+            volume: "-10%".to_owned(),
+            ..SynthesisConfig::offline()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(TtsError::InvalidConfig {
+                field: "volume",
+                ..
+            })
+        ));
+
+        let config = SynthesisConfig {
+            pitch: "+5Hz".to_owned(),
+            ..SynthesisConfig::offline()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(TtsError::InvalidConfig { field: "pitch", .. })
+        ));
     }
 
     #[test]

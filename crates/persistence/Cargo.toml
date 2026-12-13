@@ -17,6 +17,7 @@ rusqlite = { workspace = true, features = ["bundled"] }
 serde_json.workspace = true
 
 [dev-dependencies]
+sonovia-test-support = { path = "../test_support" }
 tempfile.workspace = true
 
 [[bench]]

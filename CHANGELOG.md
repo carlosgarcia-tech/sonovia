@@ -19,6 +19,15 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
   carga perezosa de un solo modelo a la vez, MP3 mono de 22,05 kHz y 96 kbps
   por fragmento, y duración tomada de las muestras. Un modelo ausente se
   reporta como `E_LOCAL_MODEL`; el motor nunca cambia a Edge por su cuenta.
+- Perfil de render por capítulo: el primer render guarda el motor y las dos
+  voces, cada fragmento registra con qué motor y voz se generó, y un render
+  posterior con otro motor u otra voz falla con `E_RENDER_PROFILE` antes de
+  tocar el motor. Un capítulo ya completo conserva su audio aunque se pida el
+  otro motor; un capítulo sin perfil y con audio (anterior al esquema v4) se
+  lee como Edge.
+- Los fragmentos se agrupan por idioma antes de sintetizar, así el motor local
+  carga el modelo de inglés una vez por capítulo en lugar de una vez por
+  fragmento, y el render local usa un solo fragmento a la vez.
 
 ### Changed
 

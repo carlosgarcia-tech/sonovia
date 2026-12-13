@@ -4,7 +4,7 @@
 //! schema live in `sonovia-persistence`. Identifiers are opaque newtypes so a
 //! book id cannot be passed where a chapter id is expected.
 
-use crate::{DocumentFormat, StoreResult};
+use crate::{DocumentFormat, EngineChoice, RenderProfile, RenderStamp, StoreResult, VoiceId};
 
 /// Opaque book identifier assigned by the store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -137,6 +137,10 @@ pub struct FragmentRecord {
     pub audio_bytes: Option<usize>,
     /// Duration derived from the engine boundaries, when available.
     pub duration_ms: Option<u64>,
+    /// Engine that produced the stored audio, when known.
+    pub engine: Option<EngineChoice>,
+    /// Voice that produced the stored audio, when known.
+    pub voice: Option<VoiceId>,
     /// Last failure message, when the state is `Failed`.
     pub error: Option<String>,
     /// Number of synthesis attempts already consumed.
@@ -200,6 +204,9 @@ pub trait AudiobookStore: Send + Sync {
 
     /// Stores the audio of a successful synthesis.
     ///
+    /// The stamp records which engine and voice produced the audio, so the
+    /// chapter can be audited without reading the render profile.
+    ///
     /// # Errors
     ///
     /// Returns [`crate::StoreError::NotFound`] when the fragment does not exist
@@ -209,6 +216,7 @@ pub trait AudiobookStore: Send + Sync {
         fragment: FragmentId,
         audio: &[u8],
         duration_ms: Option<u64>,
+        stamp: &RenderStamp,
     ) -> StoreResult<()>;
 
     /// Records a failed attempt and clears any previous audio.
@@ -233,6 +241,26 @@ pub trait AudiobookStore: Send + Sync {
     /// Returns [`crate::StoreError::NotFound`] when the fragment does not exist
     /// or another storage error.
     fn audio(&self, fragment: FragmentId) -> StoreResult<Option<Vec<u8>>>;
+
+    /// Returns the engine and voices the chapter is bound to.
+    ///
+    /// `None` means the chapter has never started rendering. Chapters whose
+    /// audio predates schema v4 report [`RenderProfile::legacy_edge`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::StoreError::NotFound`] when the chapter does not exist,
+    /// [`crate::StoreError::Corrupt`] when the stored engine is unknown, or
+    /// another storage error.
+    fn chapter_profile(&self, chapter: ChapterId) -> StoreResult<Option<RenderProfile>>;
+
+    /// Records the profile of a chapter that starts rendering.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::StoreError::NotFound`] when the chapter does not exist
+    /// or another storage error.
+    fn set_chapter_profile(&self, chapter: ChapterId, profile: &RenderProfile) -> StoreResult<()>;
 }
 
 #[cfg(test)]

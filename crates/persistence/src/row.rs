@@ -5,7 +5,9 @@
 //! of wrapping silently.
 
 use rusqlite::Row;
-use sonovia_domain::{FragmentId, FragmentRecord, FragmentState, StoreError, StoreResult};
+use sonovia_domain::{
+    EngineChoice, FragmentId, FragmentRecord, FragmentState, StoreError, StoreResult, VoiceId,
+};
 
 /// Raw columns of one fragment row.
 pub struct RawFragment {
@@ -15,6 +17,8 @@ pub struct RawFragment {
     state: String,
     audio_bytes: Option<i64>,
     duration_ms: Option<i64>,
+    engine: Option<String>,
+    voice: Option<String>,
     error: Option<String>,
     attempts: i64,
 }
@@ -28,8 +32,10 @@ pub fn raw_fragment(row: &Row<'_>) -> rusqlite::Result<RawFragment> {
         state: row.get(3)?,
         audio_bytes: row.get(4)?,
         duration_ms: row.get(5)?,
-        error: row.get(6)?,
-        attempts: row.get(7)?,
+        engine: row.get(6)?,
+        voice: row.get(7)?,
+        error: row.get(8)?,
+        attempts: row.get(9)?,
     })
 }
 
@@ -53,11 +59,35 @@ impl RawFragment {
                 .duration_ms
                 .map(|value| to_u64("duration", value))
                 .transpose()?,
+            engine: parse_engine(self.engine)?,
+            voice: parse_voice(self.voice)?,
             error: self.error,
             attempts: u32::try_from(self.attempts)
                 .map_err(|_| invalid("attempts", self.attempts))?,
         })
     }
+}
+
+fn parse_engine(value: Option<String>) -> StoreResult<Option<EngineChoice>> {
+    value
+        .map(|value| {
+            EngineChoice::parse(&value).ok_or_else(|| StoreError::Corrupt {
+                context: "fragment engine",
+                reason: format!("unknown engine {value:?}"),
+            })
+        })
+        .transpose()
+}
+
+fn parse_voice(value: Option<String>) -> StoreResult<Option<VoiceId>> {
+    value
+        .map(|value| {
+            VoiceId::new(value.clone()).map_err(|error| StoreError::Corrupt {
+                context: "fragment voice",
+                reason: format!("invalid voice {value:?}: {error}"),
+            })
+        })
+        .transpose()
 }
 
 /// Converts a `usize` into the `i64` used by SQLite.

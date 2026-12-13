@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use sonovia_domain::{
-    AudiobookStore, ChapterId, FragmentRecord, FragmentState, StoreError, TtsError, TtsResult,
+    AudiobookStore, ChapterId, EngineChoice, FragmentRecord, FragmentState, Language,
+    RenderProfile, RenderStamp, StoreError, TtsError, TtsResult,
 };
 use sonovia_text::{TextSegmenter, DEFAULT_MAX_SEGMENT_CHARS};
 use tokio::task::JoinSet;
@@ -66,6 +67,18 @@ impl RenderConfig {
         }
         Ok(())
     }
+
+    /// Workers the engine can use.
+    ///
+    /// The offline engine reads one fragment at a time: it is CPU-bound and
+    /// shares a single loaded model, so running more workers would only
+    /// contend for it.
+    pub const fn concurrency_for(&self, engine: EngineChoice) -> usize {
+        match engine {
+            EngineChoice::Edge => self.concurrency,
+            EngineChoice::Local => 1,
+        }
+    }
 }
 
 /// Counts after one render run.
@@ -102,6 +115,17 @@ pub enum RenderError {
     #[error(transparent)]
     Document(#[from] sonovia_domain::DocumentError),
 
+    /// The chapter is already bound to another engine or voice.
+    #[error("the chapter was rendered with a different profile: {field} is {stored:?}, requested {requested:?}")]
+    ProfileMismatch {
+        /// Field that differs.
+        field: &'static str,
+        /// Value stored when the chapter started rendering.
+        stored: String,
+        /// Value requested now.
+        requested: String,
+    },
+
     /// A worker task panicked or was cancelled.
     #[error("render worker failed: {0}")]
     Worker(String),
@@ -115,6 +139,7 @@ impl RenderError {
             Self::Tts(error) => error.code(),
             Self::Store(error) => error.code(),
             Self::Document(error) => error.code(),
+            Self::ProfileMismatch { .. } => "E_RENDER_PROFILE",
             Self::Worker(_) => "E_RENDER_TASK",
         }
     }
@@ -154,17 +179,36 @@ pub async fn render_chapter(
     store.reset_interrupted(chapter)?;
     let snapshot = store.fragments(chapter)?;
     let already_validated = count_state(&snapshot, FragmentState::Validated);
+    let failed = count_state(&snapshot, FragmentState::Failed);
+    let total = snapshot.len();
     let eligible: Vec<FragmentRecord> = snapshot
         .into_iter()
         .filter(|fragment| is_eligible(fragment, config.max_attempts))
         .collect();
 
+    // Nothing to generate: a chapter rendered with another engine is not an
+    // error when its audio is already complete, and nothing must be rewritten.
+    if eligible.is_empty() {
+        return Ok(RenderReport {
+            fragments: total,
+            already_validated,
+            newly_validated: 0,
+            failed,
+            elapsed_ms: 0,
+        });
+    }
+
+    let profile = synthesizer.render_profile();
+    bind_profile(store.as_ref(), chapter, &profile)?;
+
+    let workers = config.concurrency_for(profile.engine);
+    let ordered = order_by_language(synthesizer.as_ref(), eligible);
     let started = Instant::now();
     run_workers(
         Arc::clone(&store),
         synthesizer,
-        eligible,
-        config.concurrency,
+        ordered,
+        workers,
         config.max_attempts,
     )
     .await?;
@@ -187,6 +231,85 @@ fn is_eligible(fragment: &FragmentRecord, max_attempts: u32) -> bool {
         fragment.state,
         FragmentState::Pending | FragmentState::Failed
     ) && fragment.attempts < max_attempts
+}
+
+/// Binds a chapter to the engine and voices it starts rendering with.
+///
+/// The first render records the profile; later renders must match it. Voices
+/// are compared only when the stored profile knows them, because audio
+/// rendered before schema v4 does not.
+fn bind_profile(
+    store: &dyn AudiobookStore,
+    chapter: ChapterId,
+    requested: &RenderProfile,
+) -> Result<(), RenderError> {
+    let Some(stored) = store.chapter_profile(chapter)? else {
+        store.set_chapter_profile(chapter, requested)?;
+        return Ok(());
+    };
+    if stored.engine != requested.engine {
+        return Err(profile_mismatch(
+            "engine",
+            stored.engine.as_str(),
+            requested.engine.as_str(),
+        ));
+    }
+    for (field, stored_voice, requested_voice) in [
+        (
+            "spanish_voice",
+            stored.spanish_voice.as_ref(),
+            requested.spanish_voice.as_ref(),
+        ),
+        (
+            "english_voice",
+            stored.english_voice.as_ref(),
+            requested.english_voice.as_ref(),
+        ),
+    ] {
+        if let (Some(stored_voice), Some(requested_voice)) = (stored_voice, requested_voice) {
+            if stored_voice != requested_voice {
+                return Err(profile_mismatch(
+                    field,
+                    stored_voice.as_str(),
+                    requested_voice.as_str(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn profile_mismatch(field: &'static str, stored: &str, requested: &str) -> RenderError {
+    RenderError::ProfileMismatch {
+        field,
+        stored: stored.to_owned(),
+        requested: requested.to_owned(),
+    }
+}
+
+/// Orders work so each voice is used in one contiguous block.
+///
+/// The offline engine holds one model at a time, so reading all Spanish
+/// fragments and then all English ones costs at most two model loads per
+/// chapter instead of one per fragment. The order inside each language is
+/// stable, and fragments keep their index, so playback is unaffected.
+fn order_by_language(
+    synthesizer: &SpeechSynthesizer,
+    fragments: Vec<FragmentRecord>,
+) -> Vec<FragmentRecord> {
+    let mut ranked: Vec<(u8, FragmentRecord)> = fragments
+        .into_iter()
+        .map(|fragment| {
+            let rank = match synthesizer.detect_language(&fragment.text) {
+                Language::Spanish => 0,
+                Language::English => 1,
+            };
+            (rank, fragment)
+        })
+        .collect();
+    // Stable, so fragments of the same language keep their reading order.
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().map(|(_, fragment)| fragment).collect()
 }
 
 fn count_state(fragments: &[FragmentRecord], state: FragmentState) -> usize {
@@ -242,10 +365,12 @@ async fn render_fragment(
 
     match synthesizer.synthesize(&fragment.text).await {
         Ok(report) => {
+            let stamp = RenderStamp::new(synthesizer.engine_choice(), report.voice.clone());
             store.mark_validated(
                 fragment.id,
                 &report.audio.audio,
                 report.metadata.duration_ms,
+                &stamp,
             )?;
             tracing::debug!(fragment = fragment.index, "fragment validated");
         }
@@ -312,6 +437,8 @@ mod tests {
             state,
             audio_bytes: None,
             duration_ms: None,
+            engine: None,
+            voice: None,
             error: None,
             attempts,
         };
@@ -321,6 +448,20 @@ mod tests {
         assert!(!is_eligible(&fragment(FragmentState::Validated, 0), 3));
         assert!(!is_eligible(&fragment(FragmentState::Synthesizing, 1), 3));
         assert!(!is_eligible(&fragment(FragmentState::Failed, 3), 3));
+    }
+
+    #[test]
+    fn the_offline_engine_runs_one_fragment_at_a_time() {
+        let config = RenderConfig::default();
+        assert_eq!(config.concurrency_for(EngineChoice::Edge), 4);
+        assert_eq!(config.concurrency_for(EngineChoice::Local), 1);
+
+        // The local cap does not depend on the configured Edge concurrency.
+        let configured = RenderConfig {
+            concurrency: 32,
+            ..RenderConfig::default()
+        };
+        assert_eq!(configured.concurrency_for(EngineChoice::Local), 1);
     }
 
     #[test]
@@ -338,6 +479,15 @@ mod tests {
         assert_eq!(
             RenderError::Worker("panic".to_owned()).code(),
             "E_RENDER_TASK"
+        );
+        assert_eq!(
+            RenderError::ProfileMismatch {
+                field: "engine",
+                stored: "edge".to_owned(),
+                requested: "local".to_owned(),
+            }
+            .code(),
+            "E_RENDER_PROFILE"
         );
     }
 }

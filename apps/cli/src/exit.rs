@@ -49,6 +49,7 @@ pub fn code_for_render(error: &RenderError) -> u8 {
         RenderError::Tts(error) => code_for(error),
         RenderError::Store(_) => STORE,
         RenderError::Document(error) => code_for_document(error),
+        RenderError::ProfileMismatch { .. } => CONFIG,
         RenderError::Worker(_) => SYNTHESIS,
     }
 }
@@ -152,6 +153,15 @@ mod tests {
             9
         );
         assert_eq!(code_for_render(&RenderError::Worker("x".to_owned())), 6);
+        assert_eq!(
+            code_for_render(&RenderError::ProfileMismatch {
+                field: "engine",
+                stored: "edge".to_owned(),
+                requested: "local".to_owned(),
+            }),
+            3,
+            "changing the engine mid-chapter is a configuration error"
+        );
         assert_eq!(
             code_for_render(&RenderError::Document(
                 sonovia_domain::DocumentError::UnsupportedFormat("x".to_owned())

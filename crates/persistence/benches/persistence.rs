@@ -12,7 +12,9 @@
 
 use std::time::Instant;
 
-use sonovia_domain::{AudiobookStore, BookRecord, ChapterRecord, DocumentFormat};
+use sonovia_domain::{
+    AudiobookStore, BookRecord, ChapterRecord, DocumentFormat, EngineChoice, RenderStamp, VoiceId,
+};
 use sonovia_persistence::SqliteStore;
 
 const FRAGMENTS: usize = 10_000;
@@ -31,11 +33,12 @@ fn main() {
     let insert = started.elapsed();
 
     let audio = vec![0u8; AUDIO_BYTES];
+    let stamp = RenderStamp::new(EngineChoice::Edge, VoiceId::spanish_default());
     let started = Instant::now();
     for fragment in &fragments {
         if store.claim_fragment(fragment.id, 1).expect("claim") {
             store
-                .mark_validated(fragment.id, &audio, Some(750))
+                .mark_validated(fragment.id, &audio, Some(750), &stamp)
                 .expect("validate");
         }
     }
