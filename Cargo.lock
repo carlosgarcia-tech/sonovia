@@ -2024,6 +2024,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sonovia-models"
+version = "0.10.0"
+dependencies = [
+ "bzip2 0.5.2",
+ "serde",
+ "sha2",
+ "tar",
+ "tempfile",
+ "thiserror",
+ "ureq",
+]
+
+[[package]]
 name = "sonovia-persistence"
 version = "0.10.0"
 dependencies = [
