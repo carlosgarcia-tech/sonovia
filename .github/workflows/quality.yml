@@ -79,6 +79,16 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           cargo test
 
+      # The offline engine is off by default (it links espeak-ng, GPLv3), so
+      # the normal build never compiles it. This job keeps that path honest.
+      - name: Check the offline engine
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        run: |
+          cargo clippy --all-targets --features local -- -D warnings
+          cargo test --features local
+
   desktop-frontend:
     name: desktop frontend (Vitest + Playwright)
     needs: check
