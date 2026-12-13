@@ -8,7 +8,7 @@ use sonovia_domain::{
     PlaybackPosition, PlaybackStore,
 };
 use sonovia_persistence::SqliteStore;
-use sonovia_test_support::FakeAudioAssembler;
+use sonovia_test_support::{edge_stamp, FakeAudioAssembler};
 use tempfile::TempDir;
 
 fn book() -> BookRecord {
@@ -42,7 +42,7 @@ fn validate(store: &SqliteStore, chapter_id: ChapterId, texts: &[&str], duration
     for (fragment, duration) in fragments.iter().zip(durations) {
         assert!(store.claim_fragment(fragment.id, 1).expect("claim"));
         store
-            .mark_validated(fragment.id, &[1, 2, 3], Some(*duration))
+            .mark_validated(fragment.id, &[1, 2, 3], Some(*duration), &edge_stamp())
             .expect("validate");
     }
 }
@@ -168,7 +168,7 @@ async fn leaves_expected_duration_unknown_when_a_fragment_lacks_it() {
         .expect("sync");
     assert!(store.claim_fragment(fragments[0].id, 1).expect("claim"));
     store
-        .mark_validated(fragments[0].id, &[1, 2, 3], None)
+        .mark_validated(fragments[0].id, &[1, 2, 3], None, &edge_stamp())
         .expect("validate");
     let assembler = FakeAudioAssembler::new(500, 8);
     let output = TempDir::new().expect("output");

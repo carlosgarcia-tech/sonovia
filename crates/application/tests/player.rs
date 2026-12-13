@@ -11,7 +11,7 @@ use sonovia_domain::{
     PlaybackStore,
 };
 use sonovia_persistence::SqliteStore;
-use sonovia_test_support::FakeAudioAssembler;
+use sonovia_test_support::{edge_stamp, FakeAudioAssembler};
 use tempfile::TempDir;
 
 fn book() -> BookRecord {
@@ -46,7 +46,7 @@ fn seed(store: &SqliteStore) -> (BookId, ChapterId) {
     for fragment in fragments {
         assert!(store.claim_fragment(fragment.id, 1).expect("claim"));
         store
-            .mark_validated(fragment.id, b"audio", Some(500))
+            .mark_validated(fragment.id, b"audio", Some(500), &edge_stamp())
             .expect("validate");
     }
     (book_id, chapter_id)

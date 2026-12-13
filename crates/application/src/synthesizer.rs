@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use sonovia_domain::{AudioOutput, Language, TextProfile, TtsEngine, TtsError, TtsResult, VoiceId};
+use sonovia_domain::{
+    AudioOutput, EngineChoice, Language, RenderProfile, TextProfile, TtsEngine, TtsError,
+    TtsResult, VoiceId,
+};
 use sonovia_text::{
     detect_language_with_threshold, normalizer_for, to_english_voice_text, to_latin_spanglish,
     RespellMode, TextNormalizer,
@@ -15,6 +18,10 @@ pub struct SynthesisReport {
     pub audio: AudioOutput,
     /// Metadata that describes the audio.
     pub metadata: SynthesisMetadata,
+    /// Language actually used, after detection and overrides.
+    pub language: Language,
+    /// Voice actually used, including the English-to-Spanish fallback.
+    pub voice: VoiceId,
 }
 
 /// Orchestrates normalization, language detection, voice selection, phonetic
@@ -64,8 +71,7 @@ impl SpeechSynthesizer {
             });
         }
 
-        let detected = detect_language_with_threshold(&text, self.config.english_ratio_threshold);
-        let language = self.config.language.resolve(detected.language);
+        let language = self.language_of(&text);
         let (output, used_language, used_voice) =
             self.synthesize_for_language(&text, language).await?;
         let metadata = SynthesisMetadata::from_output(
@@ -78,7 +84,38 @@ impl SpeechSynthesizer {
         Ok(SynthesisReport {
             audio: output,
             metadata,
+            language: used_language,
+            voice: used_voice,
         })
+    }
+
+    /// Language this text will use, after normalization, detection and any
+    /// forced choice.
+    ///
+    /// The renderer uses it to group fragments by voice before synthesizing,
+    /// so the offline engine loads each model at most once per chapter.
+    pub fn detect_language(&self, raw: &str) -> Language {
+        self.language_of(&self.normalizer.normalize(raw))
+    }
+
+    /// Engine the caller selected.
+    pub fn engine_choice(&self) -> EngineChoice {
+        self.config.engine
+    }
+
+    /// Engine and voices this synthesizer binds a chapter to.
+    pub fn render_profile(&self) -> RenderProfile {
+        RenderProfile::new(
+            self.config.engine,
+            self.config.spanish_voice.clone(),
+            self.config.english_voice.clone(),
+        )
+    }
+
+    fn language_of(&self, normalized: &str) -> Language {
+        let detected =
+            detect_language_with_threshold(normalized, self.config.english_ratio_threshold);
+        self.config.language.resolve(detected.language)
     }
 
     async fn synthesize_for_language(
@@ -127,7 +164,9 @@ fn respell_mode(profile: TextProfile) -> RespellMode {
 
 #[cfg(test)]
 mod tests {
-    use sonovia_domain::{AudioFormat, BoundaryKind};
+    use sonovia_domain::{
+        AudioFormat, BoundaryKind, EngineChoice, Language, RenderProfile, VoiceId,
+    };
     use sonovia_test_support::FakeTtsEngine;
 
     use super::*;
@@ -318,5 +357,65 @@ mod tests {
             SpeechSynthesizer::new(engine, config),
             Err(TtsError::InvalidConfig { field: "rate", .. })
         ));
+    }
+
+    #[test]
+    fn exposes_the_engine_and_profile_it_was_built_with() {
+        let engine = Arc::new(FakeTtsEngine::new());
+        let synthesizer = SpeechSynthesizer::new(engine.clone(), SynthesisConfig::default())
+            .expect("default configuration");
+        assert_eq!(synthesizer.engine_choice(), EngineChoice::Edge);
+        assert_eq!(
+            synthesizer.render_profile(),
+            RenderProfile::new(
+                EngineChoice::Edge,
+                VoiceId::spanish_default(),
+                VoiceId::english_default()
+            )
+        );
+
+        let offline = SpeechSynthesizer::new(engine, SynthesisConfig::offline())
+            .expect("offline configuration");
+        assert_eq!(offline.engine_choice(), EngineChoice::Local);
+        assert_eq!(
+            offline.render_profile(),
+            RenderProfile::new(
+                EngineChoice::Local,
+                VoiceId::spanish_local(),
+                VoiceId::english_local()
+            )
+        );
+    }
+
+    #[test]
+    fn reports_the_language_without_calling_the_engine() {
+        let engine = Arc::new(FakeTtsEngine::new());
+        let synthesizer = SpeechSynthesizer::new(engine.clone(), SynthesisConfig::default())
+            .expect("default configuration");
+
+        assert_eq!(
+            synthesizer.detect_language("Hola, ¿cómo estás?"),
+            Language::Spanish
+        );
+        assert_eq!(
+            synthesizer.detect_language("Hello, how are you today?"),
+            Language::English
+        );
+        assert!(
+            engine.calls().is_empty(),
+            "detection is a pure decision, not a synthesis"
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_the_language_and_voice_actually_used() {
+        let (engine, synthesizer) = build(SynthesisConfig::default(), false);
+        let report = synthesizer
+            .synthesize("Hello, how are you today?")
+            .await
+            .expect("synthesis");
+        assert_eq!(report.language, Language::English);
+        assert_eq!(report.voice.as_str(), "en-US-AvaMultilingualNeural");
+        assert_eq!(engine.calls()[0].voice, "en-US-AvaMultilingualNeural");
     }
 }

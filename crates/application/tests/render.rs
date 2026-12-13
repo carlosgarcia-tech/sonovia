@@ -8,8 +8,8 @@ use sonovia_application::{
     SpeechSynthesizer, SynthesisConfig,
 };
 use sonovia_domain::{
-    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, FragmentState,
-    LibraryStore, TtsError,
+    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, EngineChoice,
+    FragmentState, LibraryStore, RenderProfile, TtsError, VoiceId,
 };
 use sonovia_persistence::SqliteStore;
 use sonovia_test_support::{write_epub, EpubChapter, EpubSpec, EpubTocEntry, FakeTtsEngine};
@@ -329,4 +329,237 @@ async fn reports_a_missing_document_chapter() {
 
     assert!(matches!(error, RenderError::Document(_)));
     assert_eq!(error.code(), "E_DOC_CHAPTER");
+}
+
+fn offline_synthesizer(engine: Arc<FakeTtsEngine>) -> Arc<SpeechSynthesizer> {
+    Arc::new(
+        SpeechSynthesizer::new(engine, SynthesisConfig::offline())
+            .expect("the offline preset is valid"),
+    )
+}
+
+#[tokio::test]
+async fn binds_the_chapter_to_the_engine_and_voices_that_render_it() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let (_, chapter_id) = seed(&store, "Uno. Dos.");
+
+    render_chapter(
+        store.clone(),
+        synthesizer(Arc::new(FakeTtsEngine::new())),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect("render");
+
+    assert_eq!(
+        store.chapter_profile(chapter_id).expect("profile"),
+        Some(RenderProfile::new(
+            EngineChoice::Edge,
+            VoiceId::spanish_default(),
+            VoiceId::english_default()
+        ))
+    );
+    let fragments = store.fragments(chapter_id).expect("fragments");
+    assert!(fragments
+        .iter()
+        .all(|fragment| fragment.engine == Some(EngineChoice::Edge)
+            && fragment.voice == Some(VoiceId::spanish_default())));
+}
+
+#[tokio::test]
+async fn refuses_to_finish_a_chapter_with_another_engine() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let (_, chapter_id) = seed(&store, "Uno. Dos.");
+
+    let failed = render_chapter(
+        store.clone(),
+        synthesizer(Arc::new(FakeTtsEngine::failing())),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect("the render completes with every fragment failed");
+    assert_eq!(failed.failed, 2);
+
+    let local = Arc::new(FakeTtsEngine::new());
+    let error = render_chapter(
+        store.clone(),
+        offline_synthesizer(local.clone()),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect_err("the chapter belongs to Edge");
+
+    assert!(matches!(
+        error,
+        RenderError::ProfileMismatch {
+            field: "engine",
+            ..
+        }
+    ));
+    assert_eq!(error.code(), "E_RENDER_PROFILE");
+    assert!(
+        local.calls().is_empty(),
+        "the engine must not run before the mismatch is reported"
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_finish_a_chapter_with_another_voice() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let (_, chapter_id) = seed(&store, "Uno. Dos.");
+
+    render_chapter(
+        store.clone(),
+        synthesizer(Arc::new(FakeTtsEngine::failing())),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect("the render completes with every fragment failed");
+
+    let other_voice = VoiceId::new("es-MX-JorgeNeural").expect("valid voice");
+    let synthesizer = Arc::new(
+        SpeechSynthesizer::new(
+            Arc::new(FakeTtsEngine::new()),
+            SynthesisConfig {
+                spanish_voice: other_voice,
+                ..SynthesisConfig::default()
+            },
+        )
+        .expect("configuration"),
+    );
+    let error = render_chapter(
+        store.clone(),
+        synthesizer,
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect_err("the chapter belongs to the default voice");
+
+    match error {
+        RenderError::ProfileMismatch {
+            field,
+            stored,
+            requested,
+        } => {
+            assert_eq!(field, "spanish_voice");
+            assert_eq!(stored, VoiceId::spanish_default().as_str());
+            assert_eq!(requested, "es-MX-JorgeNeural");
+        }
+        other => panic!("unexpected error: {other}"),
+    }
+}
+
+#[tokio::test]
+async fn a_finished_chapter_keeps_its_audio_when_another_engine_is_requested() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let (_, chapter_id) = seed(&store, "Uno. Dos.");
+
+    render_chapter(
+        store.clone(),
+        synthesizer(Arc::new(FakeTtsEngine::new())),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect("render");
+    let before = store.fragments(chapter_id).expect("fragments");
+
+    let local = Arc::new(FakeTtsEngine::new());
+    let report = render_chapter(
+        store.clone(),
+        offline_synthesizer(local.clone()),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect("nothing is left to generate");
+
+    assert_eq!(report.already_validated, 2);
+    assert_eq!(report.newly_validated, 0);
+    assert!(local.calls().is_empty());
+    assert_eq!(
+        store.fragments(chapter_id).expect("fragments"),
+        before,
+        "the stored audio must not be rewritten"
+    );
+    for fragment in before {
+        assert_eq!(
+            store.audio(fragment.id).expect("audio"),
+            Some(vec![1, 2, 3])
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_offline_engine_never_runs_two_fragments_at_once() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let (_, chapter_id) = seed(&store, "Uno. Dos. Tres. Seis.");
+    let engine = Arc::new(FakeTtsEngine::new().with_delay(Duration::from_millis(20)));
+
+    let report = render_chapter(
+        store,
+        offline_synthesizer(engine.clone()),
+        chapter_id,
+        "Uno. Dos. Tres. Seis.",
+        &RenderConfig {
+            concurrency: 4,
+            max_segment_chars: 6,
+            max_attempts: 3,
+        },
+    )
+    .await
+    .expect("render");
+
+    assert_eq!(report.newly_validated, 4);
+    assert_eq!(
+        engine.max_in_flight(),
+        1,
+        "the offline engine holds one model and reads one fragment at a time"
+    );
+}
+
+#[tokio::test]
+async fn renders_each_language_in_one_block() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let text = "Hola mundo. This is one sentence in English. Adiós mundo.";
+    let (_, chapter_id) = seed(&store, text);
+    let engine = Arc::new(FakeTtsEngine::new());
+
+    let report = render_chapter(
+        store,
+        offline_synthesizer(engine.clone()),
+        chapter_id,
+        text,
+        &RenderConfig {
+            concurrency: 1,
+            max_segment_chars: 33,
+            max_attempts: 3,
+        },
+    )
+    .await
+    .expect("render");
+
+    assert_eq!(report.newly_validated, 3);
+    let voices: Vec<String> = engine.calls().into_iter().map(|call| call.voice).collect();
+    assert_eq!(
+        voices,
+        [
+            VoiceId::spanish_local().as_str().to_owned(),
+            VoiceId::spanish_local().as_str().to_owned(),
+            VoiceId::english_local().as_str().to_owned(),
+        ],
+        "Spanish fragments run first so the English model loads once"
+    );
 }
