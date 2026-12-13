@@ -36,6 +36,9 @@ pub fn run() -> tauri::Result<()> {
             commands::clear_resume,
             commands::engine_setting,
             commands::set_engine_setting,
+            commands::model_status,
+            commands::download_models,
+            commands::cancel_model_download,
         ])
         .run(tauri::generate_context!())
 }

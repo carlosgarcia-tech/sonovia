@@ -6,10 +6,11 @@
 //! synthesizer lives behind a lock that is replaced as a whole.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use sonovia_application::{SpeechSynthesizer, SynthesisConfig};
-use sonovia_domain::{AudiobookStore, EngineChoice, SettingsStore, TtsResult};
+use sonovia_domain::{AudiobookStore, EngineChoice, SettingsStore, TtsError, TtsResult};
+use sonovia_models::{DownloadControl, ModelManager, ModelProgress, ModelStatus};
 use sonovia_persistence::SqliteStore;
 use sonovia_tts::{EdgeConfig, EdgeTtsEngine, RetryConfig, RetryingEngine};
 
@@ -32,12 +33,18 @@ pub struct AppState {
     pub output_root: PathBuf,
     /// Root of the offline voice models.
     pub model_root: PathBuf,
-    synthesizer: RwLock<Arc<SpeechSynthesizer>>,
+    synthesizer: RwLock<Option<Arc<SpeechSynthesizer>>>,
     engine: RwLock<EngineChoice>,
+    download: Mutex<Option<Arc<DownloadControl>>>,
 }
 
 impl AppState {
     /// Opens the store and builds the synthesizer for the stored engine.
+    ///
+    /// A stored offline engine whose models are missing does not abort startup:
+    /// the choice is kept, [`Self::synthesizer`] reports `E_LOCAL_MODEL` and the
+    /// interface offers the download. Any other configuration error still
+    /// fails, so the app never falls back to Edge on its own.
     ///
     /// # Errors
     ///
@@ -49,13 +56,18 @@ impl AppState {
         let store = Arc::new(SqliteStore::open(data_dir.join(DATABASE_FILE))?);
         let engine = store.engine()?;
         let model_root = data_dir.join(LOCAL_MODELS_DIR);
-        let synthesizer = Arc::new(build_synthesizer(engine, &model_root)?);
+        let synthesizer = match build_synthesizer(engine, &model_root) {
+            Ok(synthesizer) => Some(Arc::new(synthesizer)),
+            Err(TtsError::LocalModelUnavailable { .. }) => None,
+            Err(error) => return Err(Box::new(error)),
+        };
         Ok(Self {
             store,
             output_root: data_dir.join(AUDIO_DIR),
             model_root,
             synthesizer: RwLock::new(synthesizer),
             engine: RwLock::new(engine),
+            download: Mutex::new(None),
         })
     }
 
@@ -73,13 +85,109 @@ impl AppState {
     }
 
     /// Synthesis pipeline for the current engine.
-    pub fn synthesizer(&self) -> Arc<SpeechSynthesizer> {
-        Arc::clone(
-            &self
-                .synthesizer
-                .read()
-                .expect("the synthesizer lock is not poisoned by a panic in a reader"),
-        )
+    ///
+    /// # Errors
+    ///
+    /// Returns `E_LOCAL_MODEL` when the stored engine is `local` but its models
+    /// were not downloaded yet. The caller must not fall back to Edge.
+    pub fn synthesizer(&self) -> Result<Arc<SpeechSynthesizer>, CommandError> {
+        self.synthesizer
+            .read()
+            .expect("the synthesizer lock is not poisoned by a panic in a reader")
+            .clone()
+            .ok_or_else(|| {
+                CommandError::new(
+                    "E_LOCAL_MODEL",
+                    "the offline voice models are missing; download them before rendering",
+                )
+            })
+    }
+
+    /// Installation state of the two offline voices.
+    pub fn model_status(&self) -> ModelStatus {
+        ModelManager::new(&self.model_root).status()
+    }
+
+    /// Registers a running download and returns its cancellation handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns `E_MODEL_BUSY` when another download is already running.
+    pub fn begin_download(&self) -> Result<Arc<DownloadControl>, CommandError> {
+        let mut slot = self
+            .download
+            .lock()
+            .expect("the download lock is not poisoned by a panic in a reader");
+        if slot.is_some() {
+            return Err(CommandError::new(
+                "E_MODEL_BUSY",
+                "another model download is already running",
+            ));
+        }
+        let control = Arc::new(DownloadControl::new());
+        *slot = Some(Arc::clone(&control));
+        Ok(control)
+    }
+
+    /// Forgets the running download. Safe to call when none is running.
+    fn end_download(&self) {
+        let mut slot = self
+            .download
+            .lock()
+            .expect("the download lock is not poisoned by a panic in a reader");
+        *slot = None;
+    }
+
+    /// Asks the running download, if any, to stop after the current chunk.
+    pub fn cancel_download(&self) {
+        let slot = self
+            .download
+            .lock()
+            .expect("the download lock is not poisoned by a panic in a reader");
+        if let Some(control) = slot.as_ref() {
+            control.cancel();
+        }
+    }
+
+    /// Downloads, verifies and installs every missing voice.
+    ///
+    /// The download lock is released even when the run fails, and a successful
+    /// run rebuilds the offline synthesizer so the app can render without a
+    /// restart.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CommandError`] reported by `sonovia-models` when the
+    /// transfer fails, is cancelled or the archive is not valid.
+    pub fn install_models<F>(
+        &self,
+        control: &DownloadControl,
+        on_progress: F,
+    ) -> Result<(), CommandError>
+    where
+        F: FnMut(ModelProgress),
+    {
+        let manager = ModelManager::new(&self.model_root);
+        let result = manager.download_missing(control, on_progress);
+        self.end_download();
+        result?;
+        self.refresh_synthesizer()
+    }
+
+    /// Rebuilds the offline pipeline after a download.
+    ///
+    /// Only the offline engine needs this: Edge reads nothing from the model
+    /// root, so switching to it is unaffected.
+    fn refresh_synthesizer(&self) -> Result<(), CommandError> {
+        if self.engine() != EngineChoice::Local {
+            return Ok(());
+        }
+        let synthesizer = Arc::new(build_synthesizer(EngineChoice::Local, &self.model_root)?);
+        *self
+            .synthesizer
+            .write()
+            .expect("the synthesizer lock is not poisoned by a panic in a writer") = Some(synthesizer);
+        Ok(())
     }
 
     /// Switches engines, persists the choice and keeps it for later sessions.
@@ -105,7 +213,8 @@ impl AppState {
         *self
             .synthesizer
             .write()
-            .expect("the synthesizer lock is not poisoned by a panic in a reader") = synthesizer;
+            .expect("the synthesizer lock is not poisoned by a panic in a reader") =
+            Some(synthesizer);
         Ok(())
     }
 }
@@ -214,5 +323,46 @@ mod tests {
             EngineChoice::Edge,
             "a failed switch must not persist the choice"
         );
+    }
+
+    #[test]
+    fn a_second_download_is_rejected_while_one_runs() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        let control = state.begin_download().expect("first download");
+        let error = state
+            .begin_download()
+            .expect_err("a download is already running");
+        assert_eq!(error.code, "E_MODEL_BUSY");
+        assert!(!control.is_cancelled());
+
+        state.cancel_download();
+        assert!(control.is_cancelled(), "the running download is told to stop");
+    }
+
+    #[test]
+    fn a_cancelled_download_releases_the_lock() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        let control = state.begin_download().expect("begin");
+        control.cancel();
+
+        let error = state
+            .install_models(&control, |_| {})
+            .expect_err("cancelled before any byte");
+        assert_eq!(error.code, "E_MODEL_CANCELLED");
+        state
+            .begin_download()
+            .expect("the cancelled run released the lock");
+    }
+
+    #[test]
+    fn the_model_status_starts_with_both_voices_missing() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        let status = state.model_status();
+        assert!(!status.installed);
+        assert_eq!(status.required_bytes, status.total_bytes);
+        assert_eq!(status.missing.len(), 2);
     }
 }
