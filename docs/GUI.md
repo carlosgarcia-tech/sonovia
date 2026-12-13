@@ -638,6 +638,8 @@ durante el render.
     restante aproximado y formato de duración.
   - `chapter-presentation.test.ts`: texto, acciones, bloqueos y progreso de cada
     estado de capítulo.
+  - `model-download.test.ts`: porcentaje total, etiquetas de fase y de voz,
+    formato de tamaño y detección de los códigos de descarga.
 - **Playwright** (`apps/desktop/e2e/player.spec.ts`) cubre con `?mock=1`:
   - importar, renderizar, ensamblar, reproducir, guardar y reanudar,
   - mostrar un error de importación en la línea de estado,
@@ -646,11 +648,17 @@ durante el render.
   - doble clic que solo lanza un render,
   - fallo de render que vuelve a habilitar los controles,
   - seleccionar un libro que cierra el índice,
-  - reproducción activa durante un render.
+  - reproducción activa durante un render,
+  - descargar las voces antes de cambiar a la voz local,
+  - cancelar la descarga y conservar la voz anterior,
+  - reintentar una descarga fallida,
+  - ofrecer la descarga desde un render local sin modelos.
 - El backend en memoria (`src/dev-mock.ts`) simula uno o dos EPUB, un audio WAV
   de silencio de 12 s, demoras por fragmento, fallos de cada comando, progreso
-  parcial y cancelación del selector. Solo se carga en desarrollo con `?mock=1`;
-  el build de producción no lo incluye.
+  parcial y cancelación del selector, voces descargadas o ausentes
+  (`models=missing`) y el avance o el fallo de la descarga (`fail=download`).
+  Solo se carga en desarrollo con `?mock=1`; el build de producción no lo
+  incluye.
 - Las pruebas E2E no arrancan Tauri, no usan GTK/WebKit, no llaman a Edge TTS y
   no validan códecs reales. La compilación y las pruebas del shell se hacen en
   CI y con `npm run tauri dev` en un equipo con las dependencias del sistema.
@@ -665,11 +673,12 @@ durante el render.
 | `apps/desktop/src/render-progress.ts` | Cálculo puro del porcentaje y del tiempo restante. |
 | `apps/desktop/src/chapter-presentation.ts` | Texto, acciones y bloqueos de cada fila de capítulo. |
 | `apps/desktop/src/player.ts` | Reglas puras de tiempo, reanudación y guardado. |
+| `apps/desktop/src/model-download.ts` | Etiquetas, porcentaje y errores de la descarga de voces. |
 | `apps/desktop/src/api.ts` | Cliente IPC y selector de archivos. |
 | `apps/desktop/src/types.ts` | Contrato de datos entre frontend y backend. |
 | `apps/desktop/src/dev-mock.ts` | Backend en memoria para desarrollo y E2E. |
 | `apps/desktop/src/styles.css` | Tema, estados visuales y adaptación a móvil. |
 | `apps/desktop/src-tauri/src/commands.rs` | Comandos IPC y validación de rutas. |
 | `apps/desktop/src-tauri/src/error.rs` | Códigos y mensajes que cruzan el IPC. |
-| `apps/desktop/src-tauri/src/state.rs` | Base, sintetizador y raíz de audio. |
+| `apps/desktop/src-tauri/src/state.rs` | Base, sintetizador, descargas y raíz de audio. |
 | `apps/desktop/src-tauri/tauri.conf.json` | Ventana, CSP, protocolo asset y bundles. |
