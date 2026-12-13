@@ -135,6 +135,28 @@ impl SynthesisConfig {
 
     /// The offline engine has one audio profile and no prosody controls.
     fn validate_offline_settings(&self) -> TtsResult<()> {
+        for (field, value, expected) in [
+            (
+                "voice_es",
+                self.spanish_voice.as_str(),
+                VoiceId::spanish_local(),
+            ),
+            (
+                "voice_en",
+                self.english_voice.as_str(),
+                VoiceId::english_local(),
+            ),
+        ] {
+            if value != expected.as_str() {
+                return Err(TtsError::InvalidConfig {
+                    field,
+                    reason: format!(
+                        "the offline engine only loads {}, got {value:?}",
+                        expected.as_str()
+                    ),
+                });
+            }
+        }
         if self.format != AudioFormat::Mp3Local {
             return Err(TtsError::InvalidConfig {
                 field: "format",
@@ -237,6 +259,30 @@ mod tests {
             config.validate(),
             Err(TtsError::InvalidConfig {
                 field: "format",
+                ..
+            })
+        ));
+
+        let config = SynthesisConfig {
+            spanish_voice: VoiceId::spanish_default(),
+            ..SynthesisConfig::offline()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(TtsError::InvalidConfig {
+                field: "voice_es",
+                ..
+            })
+        ));
+
+        let config = SynthesisConfig {
+            english_voice: VoiceId::english_default(),
+            ..SynthesisConfig::offline()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(TtsError::InvalidConfig {
+                field: "voice_en",
                 ..
             })
         ));

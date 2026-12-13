@@ -231,6 +231,37 @@ impl LocalConfig {
     pub fn is_available(&self) -> bool {
         self.missing_files().is_empty()
     }
+
+    /// Fails when a voice is missing a model file, naming what is missing.
+    ///
+    /// The desktop checks this when the user selects the offline engine, so
+    /// the switch fails before the choice is persisted; synthesis checks again
+    /// because a model can disappear after the engine is built.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TtsError::LocalModelUnavailable`] for the first voice with a
+    /// missing file.
+    pub fn require_available(&self) -> TtsResult<()> {
+        for voice in [&self.spanish, &self.english] {
+            let missing = voice.missing_files();
+            if missing.is_empty() {
+                continue;
+            }
+            let first = missing.first().expect("a non-empty list has a first item");
+            let reason = if missing.len() == 1 {
+                format!("missing {}", first.display())
+            } else {
+                format!(
+                    "missing {} and {} more file(s)",
+                    first.display(),
+                    missing.len() - 1
+                )
+            };
+            return Err(unavailable(&voice.voice, reason));
+        }
+        Ok(())
+    }
 }
 
 /// A loaded model. Dropped before the next one is created.
@@ -658,6 +689,37 @@ mod tests {
         assert!(!LocalTtsEngine::new(config)
             .expect("valid config")
             .is_available());
+    }
+
+    #[test]
+    fn require_available_names_the_first_missing_voice_file() {
+        let error = config(missing_root())
+            .require_available()
+            .expect_err("no models on disk");
+        assert_eq!(error.code(), "E_LOCAL_MODEL");
+        match error {
+            TtsError::LocalModelUnavailable { voice, reason } => {
+                assert_eq!(voice, "es_MX-claude-high");
+                assert!(reason.contains("model.onnx"), "{reason}");
+                assert!(reason.contains("2 more file(s)"), "{reason}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn require_available_accepts_a_complete_voice_layout() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        for name in ["es_MX-claude-high", "en_US-libritts_r-medium"] {
+            let voice_dir = directory.path().join(name);
+            std::fs::create_dir_all(voice_dir.join("espeak-ng-data")).expect("data dir");
+            std::fs::write(voice_dir.join("model.onnx"), b"model").expect("model");
+            std::fs::write(voice_dir.join("tokens.txt"), b"tokens").expect("tokens");
+        }
+
+        LocalConfig::with_model_root(directory.path())
+            .require_available()
+            .expect("every file exists");
     }
 
     #[test]

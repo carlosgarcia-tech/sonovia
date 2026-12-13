@@ -8,6 +8,7 @@ import type { RenderProgress } from "./render-progress";
 export type Operation =
   | { kind: "idle" }
   | { kind: "importing" }
+  | { kind: "switching" }
   | {
       kind: "rendering";
       bookPath: string;

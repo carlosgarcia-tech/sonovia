@@ -10,6 +10,7 @@ import {
 
 const idle = { kind: "idle" } as const;
 const importing = { kind: "importing" } as const;
+const switching = { kind: "switching" } as const;
 const rendering = {
   kind: "rendering",
   bookPath: "/libros/a.epub",
@@ -26,6 +27,7 @@ describe("operation", () => {
     expect(isBusy(idle)).toBe(false);
     expect(canStartOperation(idle)).toBe(true);
     expect(isBusy(importing)).toBe(true);
+    expect(isBusy(switching)).toBe(true);
     expect(isBusy(rendering)).toBe(true);
     expect(isBusy(assembling)).toBe(true);
     expect(canStartOperation(rendering)).toBe(false);

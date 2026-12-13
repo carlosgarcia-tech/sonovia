@@ -4,6 +4,8 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-12
+
 ### Added
 
 - Esquema de base de datos v4: perfil de render por capítulo (`render_engine`,
@@ -28,12 +30,23 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 - Los fragmentos se agrupan por idioma antes de sintetizar, así el motor local
   carga el modelo de inglés una vez por capítulo en lugar de una vez por
   fragmento, y el render local usa un solo fragmento a la vez.
+- Selector `Voz` en el escritorio: `En línea (Edge)` o `Sin conexión (CPU)`.
+  La elección se guarda entre sesiones, se bloquea mientras hay una operación
+  en curso y cada capítulo muestra el motor y las voces con que se generó.
+- `sonovia tts --engine edge|local` y `--local-models` (o
+  `SONOVIA_LOCAL_MODELS`). Al elegir un motor se aplican sus voces, formato y
+  prosodia; un valor que ese motor no puede cumplir se rechaza en vez de
+  ignorarse.
 
 ### Changed
 
 - Concurrencia del render por defecto de 2 a 4, medida con Edge real: la
   mediana baja de 407,6 s a 129,9 s en un capítulo de 26 fragmentos sin
   aumentar reintentos. Ver ADR `0009-render-concurrency.md`.
+- Elegir sin conexión sin los modelos falla con `E_LOCAL_MODEL` (nombra el
+  archivo que falta), conserva el motor anterior y no guarda la elección. Una
+  compilación sin la feature `local` responde `E_CONFIG`.
+- Versión del workspace y del escritorio a `0.9.0`.
 
 ## [0.8.0] - 2026-12-12
 

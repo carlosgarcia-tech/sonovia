@@ -3,6 +3,16 @@
 
 export type ChapterState = "empty" | "partial" | "ready";
 
+/** Engine that synthesizes the audio. */
+export type EngineChoice = "edge" | "local";
+
+/** Engine and voices recorded for one chapter. */
+export interface ChapterProfile {
+  engine: EngineChoice;
+  voice_es: string | null;
+  voice_en: string | null;
+}
+
 export interface ChapterTrack {
   index: number;
   title: string;
@@ -21,6 +31,7 @@ export interface ChapterView {
   fragments_total: number;
   fragments_validated: number;
   state: ChapterState;
+  profile: ChapterProfile | null;
   track: ChapterTrack | null;
 }
 
@@ -67,6 +78,8 @@ export interface Backend {
   loadBook(bookPath: string): Promise<BookView>;
   saveResume(bookPath: string, chapter: number, positionMs: number): Promise<void>;
   clearResume(bookPath: string, chapter: number): Promise<void>;
+  engineSetting(): Promise<EngineChoice>;
+  setEngine(engine: EngineChoice): Promise<void>;
   pickBook(): Promise<string | null>;
   sourceUrl(file: string): string;
 }

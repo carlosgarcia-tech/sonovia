@@ -34,6 +34,8 @@ pub fn run() -> tauri::Result<()> {
             commands::load_book,
             commands::save_resume,
             commands::clear_resume,
+            commands::engine_setting,
+            commands::set_engine_setting,
         ])
         .run(tauri::generate_context!())
 }

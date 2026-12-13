@@ -23,6 +23,10 @@ pub const DEFAULT_CONFIG_FILE: &str = "sonovia.toml";
 /// Fully resolved settings for one synthesis run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TtsSettings {
+    /// Engine that will synthesize the audio.
+    pub engine: EngineChoice,
+    /// Directory that holds the offline voices, when the engine is local.
+    pub local_models: Option<PathBuf>,
     /// Normalization profile.
     pub profile: TextProfile,
     /// Automatic or forced language.
@@ -60,6 +64,8 @@ pub struct TtsSettings {
 impl Default for TtsSettings {
     fn default() -> Self {
         Self {
+            engine: EngineChoice::Edge,
+            local_models: None,
             profile: TextProfile::Book,
             language: LanguageChoice::Auto,
             spanish_voice: VoiceId::spanish_default(),
@@ -95,9 +101,7 @@ impl TtsSettings {
     /// Builds the application-level configuration.
     pub fn synthesis_config(&self) -> SynthesisConfig {
         SynthesisConfig {
-            // The CLI only builds the Edge adapter; the offline engine is
-            // selected from the desktop until `--engine` exists.
-            engine: EngineChoice::Edge,
+            engine: self.engine,
             profile: self.profile,
             language: self.language,
             spanish_voice: self.spanish_voice.clone(),
@@ -158,6 +162,10 @@ pub struct TtsJob {
 /// conversion; only semantic validation happens afterwards.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CliOverrides {
+    /// Engine name: `edge` or `local`.
+    pub engine: Option<String>,
+    /// Directory that holds the offline voices.
+    pub local_models: Option<PathBuf>,
     /// Text profile name.
     pub profile: Option<String>,
     /// Language choice name.
@@ -255,6 +263,13 @@ pub fn discover_config(explicit: Option<PathBuf>) -> TtsResult<Option<PathBuf>> 
 }
 
 fn apply(settings: &mut TtsSettings, overrides: CliOverrides) -> TtsResult<()> {
+    if let Some(value) = overrides.engine {
+        let engine = EngineChoice::parse(&value).ok_or_else(|| invalid("engine", &value))?;
+        apply_engine_preset(settings, engine);
+    }
+    if let Some(value) = overrides.local_models {
+        settings.local_models = Some(value);
+    }
     if let Some(value) = overrides.profile {
         settings.profile = TextProfile::parse(&value).ok_or_else(|| invalid("profile", &value))?;
     }
@@ -307,6 +322,26 @@ fn apply(settings: &mut TtsSettings, overrides: CliOverrides) -> TtsResult<()> {
     Ok(())
 }
 
+/// Selects an engine and restores the settings that engine dictates.
+///
+/// Voices, audio profile and prosody belong to the engine, so switching
+/// engines resets them before the same configuration layer applies its own
+/// explicit values. A later layer that sets only `voice_es` keeps the voice,
+/// and validation reports it when the engine cannot read it.
+fn apply_engine_preset(settings: &mut TtsSettings, engine: EngineChoice) {
+    let preset = match engine {
+        EngineChoice::Edge => SynthesisConfig::default(),
+        EngineChoice::Local => SynthesisConfig::offline(),
+    };
+    settings.engine = engine;
+    settings.spanish_voice = preset.spanish_voice;
+    settings.english_voice = preset.english_voice;
+    settings.format = preset.format;
+    settings.rate = preset.rate;
+    settings.pitch = preset.pitch;
+    settings.volume = preset.volume;
+}
+
 fn parse_voice(field: &'static str, value: &str) -> TtsResult<VoiceId> {
     VoiceId::new(value).map_err(|error| TtsError::InvalidConfig {
         field,
@@ -341,6 +376,8 @@ struct FileConfig {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TtsSection {
+    engine: Option<String>,
+    local_models: Option<PathBuf>,
     voice_es: Option<String>,
     voice_en: Option<String>,
     format: Option<String>,
@@ -371,6 +408,8 @@ fn read_file_overrides(path: &Path) -> TtsResult<CliOverrides> {
         reason: format!("{}: {error}", path.display()),
     })?;
     Ok(CliOverrides {
+        engine: file.tts.engine,
+        local_models: file.tts.local_models,
         profile: file.text.profile,
         language: file.text.language,
         spanish_voice: file.tts.voice_es,
@@ -395,6 +434,8 @@ where
     F: Fn(&str) -> Option<String>,
 {
     Ok(CliOverrides {
+        engine: lookup("SONOVIA_TTS_ENGINE"),
+        local_models: lookup("SONOVIA_LOCAL_MODELS").map(PathBuf::from),
         profile: lookup("SONOVIA_TEXT_PROFILE"),
         language: lookup("SONOVIA_TEXT_LANGUAGE"),
         spanish_voice: lookup("SONOVIA_TTS_VOICE_ES"),
@@ -452,6 +493,8 @@ mod tests {
     fn defaults_match_documentation() {
         let settings = resolve_with_env(CliOverrides::default(), None, |_| None)
             .expect("defaults must be valid");
+        assert_eq!(settings.engine, EngineChoice::Edge);
+        assert_eq!(settings.local_models, None);
         assert_eq!(settings.profile, TextProfile::Book);
         assert_eq!(settings.language, LanguageChoice::Auto);
         assert_eq!(settings.spanish_voice.as_str(), "es-MX-DaliaNeural");
@@ -586,6 +629,107 @@ mod tests {
         assert_eq!(retry.max_retries, 3);
         assert_eq!(retry.initial_delay, Duration::from_millis(250));
         assert_eq!(retry.max_delay, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn the_offline_engine_brings_its_own_voices_and_format() {
+        let settings = resolve_with_env(
+            CliOverrides {
+                engine: Some("local".to_owned()),
+                ..CliOverrides::default()
+            },
+            None,
+            |_| None,
+        )
+        .expect("the local preset is valid");
+
+        assert_eq!(settings.engine, EngineChoice::Local);
+        assert_eq!(settings.spanish_voice, VoiceId::spanish_local());
+        assert_eq!(settings.english_voice, VoiceId::english_local());
+        assert_eq!(settings.format, AudioFormat::Mp3Local);
+        assert_eq!(settings.rate, "+0%");
+        assert_eq!(
+            settings.synthesis_config().engine,
+            EngineChoice::Local,
+            "the application layer sees the same engine"
+        );
+    }
+
+    #[test]
+    fn switching_back_to_edge_restores_the_edge_defaults() {
+        let directory = test_directory("engine-switch");
+        let path = directory.join("sonovia.toml");
+        fs::write(&path, "[tts]\nengine = \"local\"\n").expect("fixture config is writable");
+
+        let settings = resolve_with_env(
+            CliOverrides {
+                engine: Some("edge".to_owned()),
+                ..CliOverrides::default()
+            },
+            Some(path),
+            |_| None,
+        )
+        .expect("the edge preset is valid");
+
+        assert_eq!(settings.engine, EngineChoice::Edge);
+        assert_eq!(settings.spanish_voice, VoiceId::spanish_default());
+        assert_eq!(settings.format, AudioFormat::Mp3Balanced);
+    }
+
+    #[test]
+    fn an_explicit_voice_that_the_offline_engine_cannot_read_is_rejected() {
+        let error = resolve_with_env(
+            CliOverrides {
+                engine: Some("local".to_owned()),
+                spanish_voice: Some("es-MX-DaliaNeural".to_owned()),
+                ..CliOverrides::default()
+            },
+            None,
+            |_| None,
+        )
+        .expect_err("the offline engine cannot load an Edge voice");
+
+        assert!(matches!(
+            error,
+            TtsError::InvalidConfig {
+                field: "voice_es",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn the_model_directory_comes_from_the_environment() {
+        let settings = resolve_with_env(
+            CliOverrides {
+                engine: Some("local".to_owned()),
+                ..CliOverrides::default()
+            },
+            None,
+            |name| (name == "SONOVIA_LOCAL_MODELS").then(|| "/models".to_owned()),
+        )
+        .expect("the local preset is valid");
+        assert_eq!(settings.local_models, Some(PathBuf::from("/models")));
+    }
+
+    #[test]
+    fn an_unknown_engine_is_a_configuration_error() {
+        let error = resolve_with_env(
+            CliOverrides {
+                engine: Some("magic".to_owned()),
+                ..CliOverrides::default()
+            },
+            None,
+            |_| None,
+        )
+        .expect_err("unknown engine");
+        assert!(matches!(
+            error,
+            TtsError::InvalidConfig {
+                field: "engine",
+                ..
+            }
+        ));
     }
 
     fn test_directory(name: &str) -> PathBuf {

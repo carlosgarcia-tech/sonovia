@@ -12,6 +12,7 @@ use sonovia_application::{
     AssemblyJob, AssemblyManifest, BookView, DocumentRenderJob, RenderConfig, DEFAULT_TOLERANCE_MS,
 };
 use sonovia_audio::Mp3Assembler;
+use sonovia_domain::EngineChoice;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::CommandError;
@@ -127,7 +128,7 @@ pub async fn render_chapter(
 ) -> Result<RenderSummary, CommandError> {
     let path = canonical_file(&book_path)?;
     let store = state.audiobook_store();
-    let synthesizer = state.synthesizer.clone();
+    let synthesizer = state.synthesizer();
     let config = RenderConfig::default();
     let outcome = run_render(DocumentRenderJob {
         store,
@@ -144,6 +145,33 @@ pub async fn render_chapter(
         newly_validated: outcome.report.newly_validated,
         failed: outcome.report.failed,
     })
+}
+
+/// Engine new renders will use: `edge` or `local`.
+#[tauri::command]
+pub fn engine_setting(state: State<'_, AppState>) -> String {
+    state.engine().as_str().to_owned()
+}
+
+/// Switches the engine for new renders and remembers it between sessions.
+///
+/// Chapters already rendered keep their audio; a chapter left incomplete by
+/// the previous engine is reported by `render_chapter` with
+/// `E_RENDER_PROFILE`, so the user decides what to do instead of mixing voices.
+///
+/// # Errors
+///
+/// Returns [`CommandError`] when the engine name is unknown, this build cannot
+/// provide it or the choice cannot be persisted.
+#[tauri::command]
+pub fn set_engine_setting(engine: String, state: State<'_, AppState>) -> Result<(), CommandError> {
+    let engine = EngineChoice::parse(&engine).ok_or_else(|| {
+        CommandError::new(
+            "E_CONFIG",
+            format!("unknown engine {engine:?}; expected `edge` or `local`"),
+        )
+    })?;
+    state.set_engine(engine)
 }
 
 /// Assembles every fully validated chapter into MP3 files.

@@ -8,6 +8,7 @@ import {
   type ChapterProgressView,
   type PlaybackState,
 } from "./chapter-presentation";
+import { ENGINE_OPTIONS, engineLabel, voiceSummary } from "./engine";
 import {
   isAssemblingBook,
   isBusy,
@@ -28,12 +29,20 @@ import {
   renderProgressDetail,
   type RenderProgress,
 } from "./render-progress";
-import type { Backend, BookView, ChapterView, DocumentInfo } from "./types";
+import type {
+  Backend,
+  BookView,
+  ChapterView,
+  DocumentInfo,
+  EngineChoice,
+} from "./types";
 
 const PROGRESS_POLL_MS = 1_500;
 
 interface Elements {
   importButton: HTMLButtonElement;
+  engineSelect: HTMLSelectElement;
+  engineNotice: HTMLParagraphElement;
   status: HTMLParagraphElement;
   statusText: HTMLSpanElement;
   statusDetail: HTMLSpanElement;
@@ -69,6 +78,8 @@ interface ActiveTrack {
 export function collectElements(): Elements {
   return {
     importButton: element("import-button", HTMLButtonElement),
+    engineSelect: element("engine-select", HTMLSelectElement),
+    engineNotice: element("engine-notice", HTMLParagraphElement),
     status: element("status", HTMLParagraphElement),
     statusText: element("status-text", HTMLSpanElement),
     statusDetail: element("status-detail", HTMLSpanElement),
@@ -105,6 +116,7 @@ export class App {
   private active: ActiveTrack | null = null;
   private lastSavedMs = 0;
   private operation: Operation = { kind: "idle" };
+  private engine: EngineChoice = "edge";
   private playback: PlaybackState = "idle";
   private progressTimer: number | null = null;
   private progressToken = 0;
@@ -122,11 +134,14 @@ export class App {
 
   async start(): Promise<void> {
     this.bindEvents();
+    this.populateEngineOptions();
+    await this.loadEngine();
     await this.refreshLibrary();
   }
 
   private bindEvents(): void {
     this.elements.importButton.addEventListener("click", () => void this.importBook());
+    this.elements.engineSelect.addEventListener("change", () => void this.selectEngine());
     this.elements.outlineClose.addEventListener("click", () => this.closeOutline());
     this.elements.assembleButton.addEventListener("click", () => void this.assemble());
     this.elements.playButton.addEventListener("click", () => this.togglePlay());
@@ -168,6 +183,62 @@ export class App {
       }
     });
     window.addEventListener("beforeunload", () => this.persistPosition());
+  }
+
+  private populateEngineOptions(): void {
+    const select = this.elements.engineSelect;
+    select.replaceChildren(
+      ...ENGINE_OPTIONS.map((option) => {
+        const element = document.createElement("option");
+        element.value = option.value;
+        element.textContent = option.label;
+        return element;
+      }),
+    );
+  }
+
+  /**
+   * Reads the engine remembered by the shell and paints the selector.
+   *
+   * The shell stores it next to the library, so the choice survives a restart
+   * and every window sees the same one.
+   */
+  private async loadEngine(): Promise<void> {
+    try {
+      this.engine = await this.backend.engineSetting();
+    } catch (error) {
+      this.showError(errorMessage(error));
+    }
+    this.elements.engineSelect.value = this.engine;
+    this.renderGlobalControls();
+  }
+
+  /**
+   * Switches the engine for new renders.
+   *
+   * The selector is locked while the change is in flight, and a failure (a
+   * build without the offline feature, missing models, a corrupt setting)
+   * restores the previous engine instead of pretending the switch worked.
+   * Chapters already rendered keep their audio; an incomplete chapter from the
+   * previous engine is reported by the render with `E_RENDER_PROFILE`.
+   */
+  private async selectEngine(): Promise<void> {
+    const requested = this.elements.engineSelect.value as EngineChoice;
+    const previous = this.engine;
+    if (requested === previous || !this.beginOperation({ kind: "switching" })) {
+      this.elements.engineSelect.value = previous;
+      return;
+    }
+    try {
+      await this.backend.setEngine(requested);
+      this.engine = requested;
+      this.showStatus(`Voz: ${engineLabel(requested)}.`);
+    } catch (error) {
+      this.elements.engineSelect.value = previous;
+      this.showError(errorMessage(error));
+    } finally {
+      this.finishOperation();
+    }
   }
 
   private async refreshLibrary(preferredPath?: string): Promise<void> {
@@ -331,6 +402,14 @@ export class App {
       busy,
     );
 
+    // The engine is fixed while anything is in flight, including the switch
+    // itself, so a render never changes voice halfway through.
+    const select = this.elements.engineSelect;
+    select.disabled = busy;
+    select.value = this.engine;
+    // Only Edge sends the text to a remote service; offline it stays here.
+    this.elements.engineNotice.hidden = this.engine !== "edge";
+
     const assembling = this.operation.kind === "assembling";
     const disabled =
       busy || !this.selected || this.selected.chapters.length === 0;
@@ -409,6 +488,13 @@ export class App {
       details.className = "meta chapter-state";
       details.textContent = presentation.stateText;
       info.append(title, details);
+      const voice = voiceSummary(chapter.profile);
+      if (voice) {
+        const voiceLine = document.createElement("p");
+        voiceLine.className = "meta chapter-voice";
+        voiceLine.textContent = voice;
+        info.append(voiceLine);
+      }
       if (presentation.progress) {
         info.append(createProgress(presentation.progress, chapter.index));
       }

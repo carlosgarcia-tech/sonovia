@@ -1,6 +1,7 @@
 //! Sonovia CLI entry point.
 //!
-//! This binary only wires clap, tracing, the Edge engine and the runners. All
+//! This binary only wires clap, tracing, the selected engine and the runners.
+//! All
 //! testable logic lives in the crate library.
 
 use std::io::{self, Write};
@@ -21,8 +22,8 @@ use sonovia_cli::config::{self, TtsJob, TtsSettings};
 use sonovia_cli::progress::{ProgressAction, ProgressError, ProgressOutput};
 use sonovia_cli::{documents, exit, json, runner};
 use sonovia_domain::{
-    AudiobookStore, DocumentError, LibraryStore, PlaybackPosition, PlaybackStore, TtsEngine,
-    TtsError, TtsResult,
+    AudiobookStore, DocumentError, EngineChoice, LibraryStore, PlaybackPosition, PlaybackStore,
+    TtsEngine, TtsError, TtsResult,
 };
 use sonovia_persistence::SqliteStore;
 use sonovia_tts::{EdgeTtsEngine, RetryingEngine};
@@ -175,9 +176,43 @@ async fn run_render(args: RenderArgs) -> ExitCode {
 }
 
 fn build_engine(settings: &TtsSettings) -> TtsResult<Arc<dyn TtsEngine>> {
-    let edge = EdgeTtsEngine::new(settings.edge_config())?;
-    let retrying = RetryingEngine::new(edge, settings.retry_config())?;
-    Ok(Arc::new(retrying))
+    match settings.engine {
+        EngineChoice::Edge => {
+            let edge = EdgeTtsEngine::new(settings.edge_config())?;
+            let retrying = RetryingEngine::new(edge, settings.retry_config())?;
+            Ok(Arc::new(retrying))
+        }
+        EngineChoice::Local => build_local_engine(settings),
+    }
+}
+
+/// Builds the offline engine from the configured model directory.
+#[cfg(feature = "local")]
+fn build_local_engine(settings: &TtsSettings) -> TtsResult<Arc<dyn TtsEngine>> {
+    use sonovia_tts::{LocalConfig, LocalTtsEngine};
+
+    let root = settings
+        .local_models
+        .clone()
+        .ok_or_else(|| TtsError::InvalidConfig {
+            field: "local_models",
+            reason: "the offline engine needs --local-models or SONOVIA_LOCAL_MODELS".to_owned(),
+        })?;
+    let config = LocalConfig::with_model_root(root);
+    config.require_available()?;
+    Ok(Arc::new(LocalTtsEngine::new(config)?))
+}
+
+/// Builds the offline engine, which this build does not include.
+///
+/// The feature is off by default because the engine links espeak-ng (GPLv3).
+#[cfg(not(feature = "local"))]
+fn build_local_engine(_settings: &TtsSettings) -> TtsResult<Arc<dyn TtsEngine>> {
+    Err(TtsError::InvalidConfig {
+        field: "engine",
+        reason: "this build has no offline engine; use a build compiled with the `local` feature"
+            .to_owned(),
+    })
 }
 
 async fn run_assemble(args: AssembleArgs) -> ExitCode {

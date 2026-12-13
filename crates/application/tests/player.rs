@@ -7,8 +7,8 @@ use sonovia_application::{
     save_position, track_path, AssemblyJob, ChapterState, PlayerError, DEFAULT_TOLERANCE_MS,
 };
 use sonovia_domain::{
-    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, PlaybackPosition,
-    PlaybackStore,
+    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, EngineChoice,
+    PlaybackPosition, PlaybackStore, RenderProfile, VoiceId,
 };
 use sonovia_persistence::SqliteStore;
 use sonovia_test_support::{edge_stamp, FakeAudioAssembler};
@@ -84,6 +84,9 @@ async fn builds_tracks_from_the_manifest_and_resume_marks() {
     let chapter = &view.chapters[0];
     assert_eq!(chapter.state, ChapterState::Ready);
     assert_eq!(chapter.fragments_validated, 2);
+    let profile = chapter.profile.as_ref().expect("legacy profile");
+    assert_eq!(profile.engine, "edge");
+    assert_eq!(profile.voice_es, None, "the legacy voice is unknown");
     let track = chapter.track.as_ref().expect("track");
     assert_eq!(track.duration_ms, 1_000);
     assert_eq!(track.bytes, 32);
@@ -108,7 +111,32 @@ async fn reports_state_and_marks_an_available_track_as_missing() {
     assert!(!view.chapters[0].track.as_ref().expect("track").available);
     assert_eq!(view.chapters[1].state, ChapterState::Empty);
     assert_eq!(view.chapters[1].fragments_total, 0);
+    assert!(view.chapters[1].profile.is_none());
     assert!(view.chapters[1].track.is_none());
+}
+
+#[tokio::test]
+async fn exposes_the_engine_and_voices_recorded_for_the_chapter() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let (_, chapter_id) = seed(&store);
+    store
+        .set_chapter_profile(
+            chapter_id,
+            &RenderProfile::new(
+                EngineChoice::Local,
+                VoiceId::spanish_local(),
+                VoiceId::english_local(),
+            ),
+        )
+        .expect("profile");
+    let output = TempDir::new().expect("output");
+
+    let view = book_view(&store, &store, &store, "/tmp/player.epub", output.path()).expect("view");
+
+    let profile = view.chapters[0].profile.as_ref().expect("profile");
+    assert_eq!(profile.engine, "local");
+    assert_eq!(profile.voice_es.as_deref(), Some("es_MX-claude-high"));
+    assert_eq!(profile.voice_en.as_deref(), Some("en_US-libritts_r-medium"));
 }
 
 #[tokio::test]

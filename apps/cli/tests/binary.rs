@@ -49,6 +49,99 @@ fn empty_stdin_exits_with_the_empty_text_code() {
 }
 
 #[test]
+#[cfg(not(feature = "local"))]
+fn the_offline_engine_requires_a_build_that_includes_it() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let input = directory.path().join("texto.txt");
+    std::fs::write(&input, "Hola mundo.").expect("fixture text is writable");
+
+    let output = sonovia()
+        .args([
+            "tts",
+            "--engine",
+            "local",
+            "--local-models",
+            "/models",
+            "--input",
+            input.to_str().expect("utf-8 path"),
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+
+    assert_eq!(output.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E_CONFIG"), "stderr was: {stderr}");
+    assert!(
+        stderr.contains("compiled with the `local` feature"),
+        "the message must say how to get the engine: {stderr}"
+    );
+    assert!(
+        output.stdout.is_empty(),
+        "nothing must be synthesized, let alone fall back to Edge"
+    );
+}
+
+#[test]
+#[cfg(feature = "local")]
+fn the_offline_engine_needs_a_model_directory() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let input = directory.path().join("texto.txt");
+    std::fs::write(&input, "Hola mundo.").expect("fixture text is writable");
+
+    let output = sonovia()
+        .args([
+            "tts",
+            "--engine",
+            "local",
+            "--input",
+            input.to_str().expect("utf-8 path"),
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+
+    assert_eq!(output.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("local_models") && stderr.contains("SONOVIA_LOCAL_MODELS"),
+        "stderr was: {stderr}"
+    );
+}
+
+#[test]
+#[cfg(feature = "local")]
+fn a_missing_model_is_reported_and_never_falls_back_to_edge() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let input = directory.path().join("texto.txt");
+    std::fs::write(&input, "Hola mundo.").expect("fixture text is writable");
+    let empty_models = directory.path().join("sin-modelos");
+    std::fs::create_dir_all(&empty_models).expect("empty model root");
+
+    let output = sonovia()
+        .args([
+            "tts",
+            "--engine",
+            "local",
+            "--local-models",
+            empty_models.to_str().expect("utf-8 path"),
+            "--input",
+            input.to_str().expect("utf-8 path"),
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("binary runs");
+
+    assert_eq!(output.status.code(), Some(5));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("E_LOCAL_MODEL"), "stderr was: {stderr}");
+    assert!(
+        output.stdout.is_empty(),
+        "no audio must be produced and no Edge request must run"
+    );
+}
+
+#[test]
 fn help_exits_successfully() {
     let output = sonovia()
         .arg("--help")

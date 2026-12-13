@@ -1,15 +1,19 @@
 //! State shared by every command.
 //!
 //! The shell owns one SQLite connection and one synthesizer. Commands borrow
-//! them instead of rebuilding configuration on each invocation.
+//! them instead of rebuilding configuration on each invocation. The engine
+//! choice is persisted in the store and can change at runtime, so the
+//! synthesizer lives behind a lock that is replaced as a whole.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use sonovia_application::{SpeechSynthesizer, SynthesisConfig};
-use sonovia_domain::AudiobookStore;
+use sonovia_domain::{AudiobookStore, EngineChoice, SettingsStore, TtsResult};
 use sonovia_persistence::SqliteStore;
 use sonovia_tts::{EdgeConfig, EdgeTtsEngine, RetryConfig, RetryingEngine};
+
+use crate::error::CommandError;
 
 /// Database file created inside the application data directory.
 pub const DATABASE_FILE: &str = "sonovia.db";
@@ -17,36 +21,41 @@ pub const DATABASE_FILE: &str = "sonovia.db";
 /// Directory that receives per-book audio and manifests.
 pub const AUDIO_DIR: &str = "audio";
 
+/// Directory that holds one subdirectory per offline voice.
+pub const LOCAL_MODELS_DIR: &str = "models";
+
 /// Dependencies resolved once at startup.
 pub struct AppState {
     /// Persistent store, shared with the render and assembly use cases.
     pub store: Arc<SqliteStore>,
-    /// Configured synthesis pipeline.
-    pub synthesizer: Arc<SpeechSynthesizer>,
     /// Root of the per-book audio directories.
     pub output_root: PathBuf,
+    /// Root of the offline voice models.
+    pub model_root: PathBuf,
+    synthesizer: RwLock<Arc<SpeechSynthesizer>>,
+    engine: RwLock<EngineChoice>,
 }
 
 impl AppState {
-    /// Opens the store and builds the default synthesizer.
+    /// Opens the store and builds the synthesizer for the stored engine.
     ///
     /// # Errors
     ///
     /// Returns any storage, configuration or filesystem error that prevents
-    /// the application from working.
+    /// the application from working. A stored offline engine in a build that
+    /// does not include it is an error, never a silent fallback to Edge.
     pub fn new(data_dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(data_dir)?;
         let store = Arc::new(SqliteStore::open(data_dir.join(DATABASE_FILE))?);
-        let edge = EdgeTtsEngine::new(EdgeConfig::default())?;
-        let retrying = RetryingEngine::new(edge, RetryConfig::default())?;
-        let synthesizer = Arc::new(SpeechSynthesizer::new(
-            Arc::new(retrying),
-            SynthesisConfig::default(),
-        )?);
+        let engine = store.engine()?;
+        let model_root = data_dir.join(LOCAL_MODELS_DIR);
+        let synthesizer = Arc::new(build_synthesizer(engine, &model_root)?);
         Ok(Self {
             store,
-            synthesizer,
             output_root: data_dir.join(AUDIO_DIR),
+            model_root,
+            synthesizer: RwLock::new(synthesizer),
+            engine: RwLock::new(engine),
         })
     }
 
@@ -54,6 +63,92 @@ impl AppState {
     pub fn audiobook_store(&self) -> Arc<dyn AudiobookStore> {
         self.store.clone()
     }
+
+    /// Engine new renders will use.
+    pub fn engine(&self) -> EngineChoice {
+        *self
+            .engine
+            .read()
+            .expect("the engine lock is not poisoned by a panic in a reader")
+    }
+
+    /// Synthesis pipeline for the current engine.
+    pub fn synthesizer(&self) -> Arc<SpeechSynthesizer> {
+        Arc::clone(
+            &self
+                .synthesizer
+                .read()
+                .expect("the synthesizer lock is not poisoned by a panic in a reader"),
+        )
+    }
+
+    /// Switches engines, persists the choice and keeps it for later sessions.
+    ///
+    /// The new synthesizer is built before anything is written, so a failure
+    /// leaves the previous engine and the stored setting untouched.
+    ///
+    /// # Errors
+    ///
+    /// Returns `E_CONFIG` when this build cannot provide the requested engine,
+    /// `E_LOCAL_MODEL` when the offline models are missing, and
+    /// [`sonovia_domain::StoreError`] when the choice cannot be persisted.
+    pub fn set_engine(&self, engine: EngineChoice) -> Result<(), CommandError> {
+        if self.engine() == engine {
+            return Ok(());
+        }
+        let synthesizer = Arc::new(build_synthesizer(engine, &self.model_root)?);
+        self.store.set_engine(engine)?;
+        *self
+            .engine
+            .write()
+            .expect("the engine lock is not poisoned by a panic in a reader") = engine;
+        *self
+            .synthesizer
+            .write()
+            .expect("the synthesizer lock is not poisoned by a panic in a reader") = synthesizer;
+        Ok(())
+    }
+}
+
+/// Builds the pipeline for one engine.
+///
+/// Edge is always available and is the default. The offline engine needs the
+/// `local` feature, which links espeak-ng and makes the binary GPLv3, so it is
+/// not part of the normal build.
+fn build_synthesizer(engine: EngineChoice, model_root: &Path) -> TtsResult<SpeechSynthesizer> {
+    match engine {
+        EngineChoice::Edge => {
+            let edge = EdgeTtsEngine::new(EdgeConfig::default())?;
+            let retrying = RetryingEngine::new(edge, RetryConfig::default())?;
+            SpeechSynthesizer::new(Arc::new(retrying), SynthesisConfig::default())
+        }
+        EngineChoice::Local => build_local_synthesizer(model_root),
+    }
+}
+
+/// Builds the offline pipeline from the model directory.
+///
+/// The voices are checked before the engine is built, so switching to offline
+/// without downloading the models fails with a message that names what is
+/// missing instead of persisting a choice that cannot render.
+#[cfg(feature = "local")]
+fn build_local_synthesizer(model_root: &Path) -> TtsResult<SpeechSynthesizer> {
+    use sonovia_tts::{LocalConfig, LocalTtsEngine};
+
+    let config = LocalConfig::with_model_root(model_root);
+    config.require_available()?;
+    let engine = LocalTtsEngine::new(config)?;
+    SpeechSynthesizer::new(Arc::new(engine), SynthesisConfig::offline())
+}
+
+/// Builds the offline pipeline, which this build does not include.
+#[cfg(not(feature = "local"))]
+fn build_local_synthesizer(_model_root: &Path) -> TtsResult<SpeechSynthesizer> {
+    Err(sonovia_domain::TtsError::InvalidConfig {
+        field: "engine",
+        reason: "this build has no offline engine; use a build compiled with the `local` feature"
+            .to_owned(),
+    })
 }
 
 #[cfg(test)]
@@ -66,5 +161,58 @@ mod tests {
         let state = AppState::new(directory.path()).expect("state");
         assert!(directory.path().join(DATABASE_FILE).is_file());
         assert_eq!(state.output_root, directory.path().join(AUDIO_DIR));
+        assert_eq!(state.model_root, directory.path().join(LOCAL_MODELS_DIR));
+        assert_eq!(state.engine(), EngineChoice::Edge);
+    }
+
+    #[test]
+    fn setting_the_current_engine_again_is_a_no_op() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        state.set_engine(EngineChoice::Edge).expect("same engine");
+        assert_eq!(state.engine(), EngineChoice::Edge);
+    }
+
+    #[test]
+    #[cfg(not(feature = "local"))]
+    fn the_offline_engine_is_not_available_in_this_build() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        let error = state
+            .set_engine(EngineChoice::Local)
+            .expect_err("the local feature is off");
+        assert_eq!(error.code, "E_CONFIG");
+        assert_eq!(
+            state.engine(),
+            EngineChoice::Edge,
+            "a failed switch must keep the working engine"
+        );
+        assert_eq!(
+            state.store.engine().expect("setting"),
+            EngineChoice::Edge,
+            "a failed switch must not persist the choice"
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "local")]
+    fn missing_offline_models_keep_the_previous_engine() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        let error = state
+            .set_engine(EngineChoice::Local)
+            .expect_err("the models were never downloaded");
+        assert_eq!(error.code, "E_LOCAL_MODEL");
+        assert!(
+            error.message.contains("model.onnx"),
+            "the message must name a missing file: {}",
+            error.message
+        );
+        assert_eq!(state.engine(), EngineChoice::Edge);
+        assert_eq!(
+            state.store.engine().expect("setting"),
+            EngineChoice::Edge,
+            "a failed switch must not persist the choice"
+        );
     }
 }

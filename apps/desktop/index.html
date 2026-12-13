@@ -12,8 +12,18 @@
         <h1>Sonovia</h1>
         <p class="tagline">Tus libros, escuchados por capítulos.</p>
       </div>
-      <button id="import-button" class="primary" type="button">Importar libro</button>
+      <div class="header-actions">
+        <label class="engine-picker" for="engine-select">
+          <span>Voz</span>
+          <select id="engine-select" disabled></select>
+        </label>
+        <button id="import-button" class="primary" type="button">Importar libro</button>
+      </div>
     </header>
+
+    <p id="engine-notice" class="engine-notice" hidden>
+      En línea: el texto se envía al servicio de Microsoft Edge para sintetizarlo.
+    </p>
 
     <div class="status-row">
       <p id="status" class="status" role="status" aria-live="polite">

@@ -71,6 +71,16 @@ pub struct SynthesisOptions {
     #[arg(long, value_name = "FILE")]
     pub config: Option<PathBuf>,
 
+    /// Engine: `edge` (online) or `local` (offline, CPU). Defaults to `edge`.
+    #[arg(long, value_name = "ENGINE")]
+    pub engine: Option<String>,
+
+    /// Directory with one subdirectory per offline voice, named after the
+    /// voice. Only used with `--engine local`; defaults to
+    /// `$SONOVIA_LOCAL_MODELS`.
+    #[arg(long = "local-models", value_name = "DIR")]
+    pub local_models: Option<PathBuf>,
+
     /// Normalization profile: `book` or `technical`.
     #[arg(long, value_name = "PROFILE")]
     pub profile: Option<String>,
@@ -87,8 +97,8 @@ pub struct SynthesisOptions {
     #[arg(long, value_name = "VOICE")]
     pub english_voice: Option<String>,
 
-    /// Audio format: `mp3-24k-48k`, `mp3-24k-96k`, `mp3-48k-96k` or
-    /// `mp3-48k-192k`.
+    /// Audio format: `mp3-24k-48k`, `mp3-24k-96k`, `mp3-48k-96k`,
+    /// `mp3-48k-192k` (online) or `mp3-22k-96k` (offline).
     #[arg(long, value_name = "FORMAT")]
     pub format: Option<String>,
 
@@ -141,6 +151,8 @@ impl SynthesisOptions {
     /// Converts the CLI layer into the uniform override shape.
     pub fn overrides(&self) -> CliOverrides {
         CliOverrides {
+            engine: self.engine.clone(),
+            local_models: self.local_models.clone(),
             profile: self.profile.clone(),
             language: self.language.clone(),
             spanish_voice: self.voice.clone(),
@@ -212,7 +224,8 @@ pub struct RenderArgs {
     #[arg(long, value_name = "FILE", default_value = "sonovia.db")]
     pub store: PathBuf,
 
-    /// Fragments synthesized at the same time. Defaults to 2.
+    /// Fragments synthesized at the same time. Defaults to 4; the offline
+    /// engine always uses one.
     #[arg(long, value_name = "N")]
     pub concurrency: Option<usize>,
 
