@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use sonovia_application::{LanguageChoice, SynthesisConfig};
-use sonovia_domain::{AudioFormat, BoundaryKind, TextProfile, TtsError, TtsResult, VoiceId};
+use sonovia_domain::{
+    AudioFormat, BoundaryKind, EngineChoice, TextProfile, TtsError, TtsResult, VoiceId,
+};
 use sonovia_tts::{EdgeConfig, RetryConfig};
 
 /// File read from the working directory when `--config` is not provided.
@@ -93,6 +95,9 @@ impl TtsSettings {
     /// Builds the application-level configuration.
     pub fn synthesis_config(&self) -> SynthesisConfig {
         SynthesisConfig {
+            // The CLI only builds the Edge adapter; the offline engine is
+            // selected from the desktop until `--engine` exists.
+            engine: EngineChoice::Edge,
             profile: self.profile,
             language: self.language,
             spanish_voice: self.spanish_voice.clone(),

@@ -402,6 +402,7 @@ fn seed_rendered_chapter(store_path: &std::path::Path, book_path: &str) {
         .expect("fragments");
     // Two fragments of 20 frames each: 480 ms per fragment, 960 ms total.
     let frames_per_fragment = 20;
+    let stamp = sonovia_test_support::edge_stamp();
     for fragment in fragments {
         assert!(store.claim_fragment(fragment.id, 1).expect("claim"));
         store
@@ -409,6 +410,7 @@ fn seed_rendered_chapter(store_path: &std::path::Path, book_path: &str) {
                 fragment.id,
                 &mp3_frames(frames_per_fragment),
                 Some(mp3_duration_ms(frames_per_fragment)),
+                &stamp,
             )
             .expect("validate");
     }
