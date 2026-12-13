@@ -9,8 +9,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use sonovia_domain::{
-    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, FragmentId, FragmentRecord,
-    StoreError, StoreResult,
+    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, EngineChoice, FragmentId,
+    FragmentRecord, RenderProfile, RenderStamp, StoreError, StoreResult, VoiceId,
 };
 
 use crate::row::{raw_fragment, to_i64, u64_to_i64};
@@ -234,6 +234,7 @@ impl AudiobookStore for SqliteStore {
         fragment: FragmentId,
         audio: &[u8],
         duration_ms: Option<u64>,
+        stamp: &RenderStamp,
     ) -> StoreResult<()> {
         let duration = duration_ms
             .map(|value| u64_to_i64("duration", value))
@@ -243,9 +244,16 @@ impl AudiobookStore for SqliteStore {
             .execute(
                 "UPDATE fragments
                  SET state = 'validated', audio = ?2, duration_ms = ?3,
+                     engine = ?4, voice = ?5,
                      error = NULL, updated_at = datetime('now')
                  WHERE id = ?1",
-                params![fragment.get(), audio, duration],
+                params![
+                    fragment.get(),
+                    audio,
+                    duration,
+                    stamp.engine.as_str(),
+                    stamp.voice.as_str(),
+                ],
             )
             .map_err(|error| schema::storage("mark fragment validated", error))?;
         require_fragment(updated, fragment)
@@ -270,7 +278,7 @@ impl AudiobookStore for SqliteStore {
         let mut statement = connection
             .prepare(
                 "SELECT id, fragment_index, text, state, length(audio), duration_ms,
-                        error, attempts
+                        engine, voice, error, attempts
                  FROM fragments
                  WHERE chapter_id = ?1
                  ORDER BY fragment_index",
@@ -305,6 +313,102 @@ impl AudiobookStore for SqliteStore {
             id: fragment.get(),
         })
     }
+
+    fn chapter_profile(&self, chapter: ChapterId) -> StoreResult<Option<RenderProfile>> {
+        let connection = self.connection()?;
+        let row: Option<StoredProfile> = connection
+            .query_row(
+                "SELECT render_engine, render_voice_es, render_voice_en,
+                        EXISTS(
+                            SELECT 1 FROM fragments
+                            WHERE chapter_id = ?1 AND state = 'validated'
+                        )
+                 FROM chapters WHERE id = ?1",
+                [chapter.get()],
+                |row| {
+                    Ok(StoredProfile {
+                        engine: row.get(0)?,
+                        spanish: row.get(1)?,
+                        english: row.get(2)?,
+                        has_audio: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|error| schema::storage("read chapter profile", error))?;
+
+        let Some(row) = row else {
+            return Err(StoreError::NotFound {
+                entity: "chapter",
+                id: chapter.get(),
+            });
+        };
+        row.into_profile()
+    }
+
+    fn set_chapter_profile(&self, chapter: ChapterId, profile: &RenderProfile) -> StoreResult<()> {
+        let connection = self.connection()?;
+        let updated = connection
+            .execute(
+                "UPDATE chapters
+                 SET render_engine = ?2, render_voice_es = ?3, render_voice_en = ?4,
+                     updated_at = datetime('now')
+                 WHERE id = ?1",
+                params![
+                    chapter.get(),
+                    profile.engine.as_str(),
+                    profile.spanish_voice.as_ref().map(VoiceId::as_str),
+                    profile.english_voice.as_ref().map(VoiceId::as_str),
+                ],
+            )
+            .map_err(|error| schema::storage("write chapter profile", error))?;
+        if updated == 0 {
+            return Err(StoreError::NotFound {
+                entity: "chapter",
+                id: chapter.get(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Converts a stored voice name into a validated identifier.
+#[derive(Debug, Default)]
+struct StoredProfile {
+    engine: Option<String>,
+    spanish: Option<String>,
+    english: Option<String>,
+    has_audio: bool,
+}
+
+impl StoredProfile {
+    fn into_profile(self) -> StoreResult<Option<RenderProfile>> {
+        let Some(engine) = self.engine else {
+            // No render recorded: either nothing was ever generated, or the
+            // audio predates schema v4 and therefore came from Edge.
+            return Ok(self.has_audio.then(RenderProfile::legacy_edge));
+        };
+        let engine = EngineChoice::parse(&engine).ok_or_else(|| StoreError::Corrupt {
+            context: "chapter render engine",
+            reason: format!("unknown engine {engine:?}"),
+        })?;
+        Ok(Some(RenderProfile {
+            engine,
+            spanish_voice: parse_stored_voice(self.spanish)?,
+            english_voice: parse_stored_voice(self.english)?,
+        }))
+    }
+}
+
+fn parse_stored_voice(value: Option<String>) -> StoreResult<Option<VoiceId>> {
+    value
+        .map(|value| {
+            VoiceId::new(value.clone()).map_err(|error| StoreError::Corrupt {
+                context: "chapter render voice",
+                reason: format!("invalid voice {value:?}: {error}"),
+            })
+        })
+        .transpose()
 }
 
 fn encode_authors(authors: &[String]) -> StoreResult<String> {
