@@ -23,7 +23,8 @@ pub use documents::{extract_document_chapter, inspect_document};
 pub use metadata::{BoundaryMetadata, SynthesisMetadata, METADATA_SCHEMA_VERSION};
 pub use player::{
     book_output_dir, book_view, clear_position, library_view, read_manifest, save_position,
-    track_path, BookView, ChapterState, ChapterTrack, ChapterView, PlayerError, PlayerResult,
+    track_path, BookView, ChapterProfile, ChapterState, ChapterTrack, ChapterView, PlayerError,
+    PlayerResult,
 };
 pub use render::{render_chapter, RenderConfig, RenderError, RenderReport};
 pub use render_document::{render_document_chapter, DocumentRenderJob, DocumentRenderReport};

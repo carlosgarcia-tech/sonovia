@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sonovia_domain::{
     AudiobookStore, BookRecord, ChapterMeta, FragmentState, LibraryStore, PlaybackPosition,
-    PlaybackStore, StoreError,
+    PlaybackStore, RenderProfile, StoreError,
 };
 
 use crate::{AssemblyManifest, MANIFEST_FILE};
@@ -44,8 +44,34 @@ pub struct ChapterView {
     pub fragments_validated: usize,
     /// Aggregated synthesis state.
     pub state: ChapterState,
+    /// Engine and voices that produced the chapter audio, when recorded.
+    pub profile: Option<ChapterProfile>,
     /// Assembled file, when the chapter is in the manifest and exists.
     pub track: Option<ChapterTrack>,
+}
+
+/// Engine and voices recorded for one chapter.
+///
+/// The voices are optional because chapters rendered before schema v4 have no
+/// record of the voice that produced their audio; their engine is Edge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChapterProfile {
+    /// Engine that produced the audio: `edge` or `local`.
+    pub engine: String,
+    /// Voice used for Spanish fragments, when recorded.
+    pub voice_es: Option<String>,
+    /// Voice used for English fragments, when recorded.
+    pub voice_en: Option<String>,
+}
+
+impl ChapterProfile {
+    fn from_domain(profile: RenderProfile) -> Self {
+        Self {
+            engine: profile.engine.as_str().to_owned(),
+            voice_es: profile.spanish_voice.map(|voice| voice.as_str().to_owned()),
+            voice_en: profile.english_voice.map(|voice| voice.as_str().to_owned()),
+        }
+    }
 }
 
 /// One playable chapter file.
@@ -386,6 +412,9 @@ fn chapter_view(
         .iter()
         .filter(|fragment| fragment.state == FragmentState::Validated)
         .count();
+    let profile = store
+        .chapter_profile(chapter.id)?
+        .map(ChapterProfile::from_domain);
     let track = manifest
         .and_then(|manifest| {
             manifest
@@ -403,6 +432,7 @@ fn chapter_view(
         fragments_total: fragments.len(),
         fragments_validated: validated,
         state: chapter_state(fragments.len(), validated),
+        profile,
         track,
     })
 }
