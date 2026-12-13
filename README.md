@@ -215,6 +215,11 @@ PDF, renderizar capítulos, ensamblar y reproducir con reanudación
 automática. Los datos viven en el directorio de datos de la aplicación
 (`sonovia.db` y `audio/<libro>-<hash>/`, un directorio por libro).
 
+La guía completa para preparar el equipo, compilar, descargar las voces y usar
+la app está en [`docs/WORKFLOW.md`](docs/WORKFLOW.md). El manual de pantallas,
+estados, flujos y errores de la interfaz está en
+[`docs/GUI.md`](docs/GUI.md).
+
 Requisitos en Linux (Ubuntu/Debian):
 
 ```bash
@@ -254,13 +259,18 @@ defaults. Copia `sonovia.toml.example` a `sonovia.toml` o revisa `.env.example`.
 
 ## Privacidad y límites
 
-El motor incluido usa Edge TTS, un servicio externo de Microsoft. **El texto que
-sintetizas sale de tu máquina** y se envía por WebSocket a un endpoint público no
-oficial. No es un motor offline ni tiene SLA. La arquitectura deja el motor
-detrás de un trait para poder añadir Piper o Kokoro más adelante.
+El motor predeterminado es Edge TTS, un servicio externo de Microsoft. **El
+texto que sintetizas con Edge sale de tu máquina** y se envía por WebSocket a un
+endpoint público no oficial; no tiene SLA. Sonovia también incluye un motor de
+voz local opcional que funciona sin conexión, nunca cambia de motor por su
+cuenta y requiere descargar los modelos de voz. Consulta
+[`docs/WORKFLOW.md`](docs/WORKFLOW.md).
 
 ## Documentación
 
+- `docs/WORKFLOW.md`: requisitos, compilación, voces locales, CLI, escritorio y
+  pruebas.
+- `docs/GUI.md`: pantallas, comportamientos, flujos, estados y errores de la GUI.
 - `docs/ARCHITECTURE.md`: módulos, dependencias y contratos.
 - `docs/ROADMAP.md`: etapas del producto.
 - `docs/decisions/0001-tts-extraction.md`: por qué se extrajo el TTS así.
@@ -279,4 +289,5 @@ detrás de un trait para poder añadir Piper o Kokoro más adelante.
 
 ## Licencia
 
-MIT. Consulta `Cargo.toml`.
+GPL-3.0-or-later. Consulta [`LICENSE`](LICENSE) y
+[`docs/LICENSING.md`](docs/LICENSING.md).

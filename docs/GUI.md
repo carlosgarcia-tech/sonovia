@@ -20,7 +20,7 @@ visible de esa ventana.
 - El CLI comparte la misma base de datos y las mismas reglas de negocio, pero
   tiene su propia interfaz de terminal. Este documento no cubre el CLI.
 
-Para arrancar la app en local, consulta [`docs/RUNNING.md`](RUNNING.md).
+Para arrancar la app en local, consulta [`docs/WORKFLOW.md`](WORKFLOW.md).
 
 ## 2. Vista general
 

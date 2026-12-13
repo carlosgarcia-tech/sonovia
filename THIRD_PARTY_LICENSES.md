@@ -38,7 +38,7 @@ convertir la biblioteca a GPL versión 2 o posterior, así que la obra combinada
 puede distribuirse bajo GPL-3.0. Además, la LGPL-3.0 del wrapper permite
 combinar la biblioteca con Sonovia (GPL-3.0) siempre que se pueda recompilar y
 reenlazar con una versión modificada de LAME. El repositorio publica todo el
-código y [`docs/BUILDING.md`](docs/BUILDING.md) explica cómo recompilar;
+código y [`docs/WORKFLOW.md`](docs/WORKFLOW.md) explica cómo recompilar;
 conserva este aviso y los textos de
 [`licenses/LGPL-3.0.txt`](licenses/LGPL-3.0.txt) y
 [`licenses/LGPL-2.0.txt`](licenses/LGPL-2.0.txt) al redistribuir un binario.
