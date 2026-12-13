@@ -8,6 +8,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
+[features]
+# The offline engine links sherpa-onnx, which bundles espeak-ng (GPLv3).
+local = ["sonovia-tts/local"]
+
 [lints]
 workspace = true
 
