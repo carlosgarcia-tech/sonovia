@@ -112,9 +112,9 @@ impl AppState {
 
 /// Builds the pipeline for one engine.
 ///
-/// Edge is always available and is the default. The offline engine needs the
-/// `local` feature, which links espeak-ng and makes the binary GPLv3, so it is
-/// not part of the normal build.
+/// Edge is always available and is the default. The offline engine is part of
+/// the normal build (the `local` feature is enabled by default) and links
+/// espeak-ng, so Sonovia is distributed under GPL-3.0-or-later.
 fn build_synthesizer(engine: EngineChoice, model_root: &Path) -> TtsResult<SpeechSynthesizer> {
     match engine {
         EngineChoice::Edge => {

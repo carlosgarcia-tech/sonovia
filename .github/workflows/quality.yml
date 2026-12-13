@@ -26,6 +26,12 @@ jobs:
         shell: bash
         run: bash ./scripts/check.sh
 
+      # The normal CLI enables the offline engine. Keep the fallback path
+      # honest: a build without it must still compile and report E_CONFIG.
+      - name: Check the CLI without the offline engine
+        shell: bash
+        run: cargo test -p sonovia-cli --no-default-features
+
   desktop-shell:
     name: desktop shell (${{ matrix.os }})
     needs: check
@@ -79,15 +85,12 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           cargo test
 
-      # The offline engine is off by default (it links espeak-ng, GPLv3), so
-      # the normal build never compiles it. This job keeps that path honest.
-      - name: Check the offline engine
-        if: runner.os == 'Linux'
+      # The normal shell enables the offline engine. Keep the fallback path
+      # honest: a shell without it must still compile.
+      - name: Check the shell without the offline engine
         working-directory: apps/desktop/src-tauri
         shell: bash
-        run: |
-          cargo clippy --all-targets --features local -- -D warnings
-          cargo test --features local
+        run: cargo check --no-default-features
 
   desktop-frontend:
     name: desktop frontend (Vitest + Playwright)

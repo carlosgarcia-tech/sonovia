@@ -203,3 +203,20 @@ test("the player stays usable while a chapter renders", async ({ page }) => {
   await expect(page.locator("#status-text")).toHaveText(/Capítulo listo/);
   await expect(page.getByRole("button", { name: "Ensamblar audiolibro" })).toBeEnabled();
 });
+
+test("shows the third-party licenses from the footer", async ({ page }) => {
+  await page.goto("/?mock=1");
+  const dialog = page.locator("#licenses-dialog");
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole("button", { name: "Licencias de terceros" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("GPL-3.0-or-later");
+  await expect(dialog).toContainText("es_MX-claude-high · Apache-2.0");
+  await expect(dialog).toContainText("en_US-libritts_r-medium · CC BY 4.0");
+  await expect(dialog).toContainText("sherpa-onnx · Apache-2.0");
+  await expect(dialog).toContainText("espeak-ng · GPL-3.0-or-later");
+
+  await page.getByRole("button", { name: "Cerrar" }).click();
+  await expect(dialog).toBeHidden();
+});

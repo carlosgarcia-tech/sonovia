@@ -9,6 +9,7 @@ import {
   type PlaybackState,
 } from "./chapter-presentation";
 import { ENGINE_OPTIONS, engineLabel, voiceSummary } from "./engine";
+import { renderLicenseNotices } from "./licenses";
 import {
   isAssemblingBook,
   isBusy,
@@ -67,6 +68,9 @@ interface Elements {
   seek: HTMLInputElement;
   timeLabel: HTMLSpanElement;
   audio: HTMLAudioElement;
+  licensesButton: HTMLButtonElement;
+  licensesDialog: HTMLDialogElement;
+  licensesContent: HTMLElement;
 }
 
 interface ActiveTrack {
@@ -104,6 +108,9 @@ export function collectElements(): Elements {
     seek: element("seek", HTMLInputElement),
     timeLabel: element("time-label", HTMLSpanElement),
     audio: element("audio", HTMLAudioElement),
+    licensesButton: element("licenses-button", HTMLButtonElement),
+    licensesDialog: element("licenses-dialog", HTMLDialogElement),
+    licensesContent: element("licenses-content", HTMLElement),
   };
 }
 
@@ -135,6 +142,7 @@ export class App {
   async start(): Promise<void> {
     this.bindEvents();
     this.populateEngineOptions();
+    renderLicenseNotices(this.elements.licensesContent);
     await this.loadEngine();
     await this.refreshLibrary();
   }
@@ -143,6 +151,9 @@ export class App {
     this.elements.importButton.addEventListener("click", () => void this.importBook());
     this.elements.engineSelect.addEventListener("change", () => void this.selectEngine());
     this.elements.outlineClose.addEventListener("click", () => this.closeOutline());
+    this.elements.licensesButton.addEventListener("click", () => {
+      this.elements.licensesDialog.showModal();
+    });
     this.elements.assembleButton.addEventListener("click", () => void this.assemble());
     this.elements.playButton.addEventListener("click", () => this.togglePlay());
     this.elements.seek.addEventListener("input", () => {

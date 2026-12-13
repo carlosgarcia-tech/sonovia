@@ -9,10 +9,10 @@
 //! one is in memory at a time. Model loading and generation are blocking, so
 //! they run on `spawn_blocking` threads and never stall the async runtime.
 //!
-//! Licensing: `sherpa-onnx` links `espeak-ng` statically, which makes the
-//! distributed binary GPLv3 when this feature is enabled. The models add their
-//! own terms (`en_US-libritts_r-medium` is CC BY 4.0). The default build keeps
-//! the feature off and the license untouched.
+//! Licensing: Sonovia is GPL-3.0-or-later. `sherpa-onnx` links `espeak-ng`
+//! statically, and the models add their own terms (`es_MX-claude-high` is
+//! Apache-2.0 and `en_US-libritts_r-medium` is CC BY 4.0, both with
+//! attribution). See `THIRD_PARTY_LICENSES.md` in the repository root.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

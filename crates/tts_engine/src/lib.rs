@@ -6,8 +6,9 @@
 //! bounded retries for transient failures.
 //!
 //! With the `local` feature, [`LocalTtsEngine`] reads the text with the VITS
-//! models on the CPU and needs no network. The feature is off by default
-//! because it links `espeak-ng` (GPLv3) into the binary.
+//! models on the CPU and needs no network. The applications enable the feature
+//! by default; the library keeps it opt-in because it links `espeak-ng`
+//! (GPLv3). Sonovia as a whole is distributed under GPL-3.0-or-later.
 //!
 //! Symmetry with the rest of the workspace: only this crate depends on
 //! `edge-tts-rust` and on the offline engine. Replacing or adding engines does

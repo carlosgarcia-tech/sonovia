@@ -15,10 +15,10 @@ members = [
 exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 rust-version = "1.88"
-license = "MIT"
+license = "GPL-3.0-or-later"
 authors = ["Carlos G"]
 repository = "https://github.com/carlosgarcia-tech/sonovia"
 
@@ -48,7 +48,7 @@ zip = { version = "9.9", default-features = false }
 sonovia-domain = { path = "crates/domain" }
 sonovia-text = { path = "crates/text_processor" }
 sonovia-document = { path = "crates/document_parser" }
-sonovia-tts = { path = "crates/tts_engine" }
+sonovia-tts = { path = "crates/tts_engine", default-features = false }
 sonovia-application = { path = "crates/application" }
 sonovia-audio = { path = "crates/audio" }
 

@@ -4,6 +4,41 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+### Changed
+
+- Sonovia pasa a distribuirse bajo **GPL-3.0-or-later** (antes MIT). El motor
+  de voz sin conexión enlaza espeak-ng (GPLv3), así que la build normal lo
+  incluye y el proyecto completo adopta la misma licencia. Las versiones hasta
+  la 0.9.0 siguen siendo MIT para quien ya las recibió.
+- El motor local (`local`) pasa a estar activado por defecto en la CLI y en la
+  app de escritorio. `--no-default-features` sigue permitiendo una build sin
+  él, que responde `E_CONFIG` si se pide `--engine local`.
+- Se añaden `LICENSE`, `THIRD_PARTY_LICENSES.md`, `licenses/` (Apache-2.0,
+  LGPL-3.0 y CC BY 4.0) y `docs/LICENSING.md` con la política y las
+  obligaciones de redistribución.
+
+### Added
+
+- Sección «Licencias de terceros» en el pie de la app: licencia del proyecto,
+  las dos voces locales (`es_MX-claude-high`, Apache-2.0;
+  `en_US-libritts_r-medium`, CC BY 4.0), sherpa-onnx, espeak-ng y LAME.
+- `docs/BUILDING.md` con los requisitos y los pasos para compilar el núcleo, la
+  CLI, los modelos y la app de escritorio desde el código fuente.
+- CI: prueba la CLI con `--no-default-features` para mantener honesta la ruta
+  sin motor local; la app de escritorio se compila y prueba con el motor local
+  por defecto en Linux y Windows.
+
+### Fixed
+
+- `tauri.conf.json` vuelve a coincidir con la versión del proyecto y declara la
+  licencia correcta.
+
+### Version
+
+- Versión del workspace y del escritorio a `0.10.0`.
+
 ## [0.9.0] - 2026-12-12
 
 ### Added

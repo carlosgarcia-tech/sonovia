@@ -10,9 +10,9 @@ repository.workspace = true
 
 [features]
 default = []
-# The offline engine links sherpa-onnx, which bundles espeak-ng (GPLv3).
-# It stays off by default so the regular Sonovia build remains MIT-only and
-# the distributed binary only becomes GPLv3 when this feature is compiled in.
+# The offline engine links sherpa-onnx, which bundles espeak-ng (GPLv3). It is
+# enabled by the applications' default features; the library keeps it opt-in so
+# a downstream crate can choose whether to link it.
 local = ["dep:mp3lame-encoder", "dep:sherpa-onnx"]
 
 [lints]
