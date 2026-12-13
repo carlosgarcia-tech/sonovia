@@ -41,6 +41,53 @@ test("imports, renders, assembles and resumes a chapter", async ({ page }) => {
   await expect(page.locator("#player-state")).toHaveText("Reproduciendo");
 });
 
+test("switches voice, remembers it and labels every chapter", async ({ page }) => {
+  await page.goto("/?mock=1&seeded=1");
+  const select = page.locator("#engine-select");
+  await expect(select).toHaveValue("edge");
+  await expect(select).toBeEnabled();
+  await expect(page.locator("#chapter-list li").first()).toContainText(
+    "En línea (Edge) · es-MX-DaliaNeural",
+  );
+  await expect(page.locator("#engine-notice")).toBeVisible();
+
+  await select.selectOption("local");
+  await expect(select).toHaveValue("local");
+  await expect(page.locator("#status-text")).toHaveText("Voz: Sin conexión (CPU).");
+  await expect(page.locator("#engine-notice")).toBeHidden();
+
+  // The shell remembers the choice, so a reload starts in the same voice.
+  await page.reload();
+  await expect(select).toHaveValue("local");
+  await expect(page.locator("#engine-notice")).toBeHidden();
+  await expect(page.locator("#chapter-list li").first()).toContainText(
+    "Sin conexión (CPU) · es_MX-claude-high",
+  );
+
+  // A new chapter is synthesized with the voice that is selected now.
+  await page
+    .locator("#chapter-list li")
+    .nth(1)
+    .getByRole("button", { name: "Renderizar" })
+    .click();
+  await expect(page.locator("#chapter-list li").nth(1)).toContainText(
+    "Sin conexión (CPU) · es_MX-claude-high / en_US-libritts_r-medium",
+  );
+});
+
+test("restores the previous voice when the switch fails", async ({ page }) => {
+  await page.goto("/?mock=1&seeded=1&fail=engine");
+  const select = page.locator("#engine-select");
+  await expect(select).toHaveValue("edge");
+
+  await select.selectOption("local");
+
+  await expect(page.locator("#status")).toHaveClass(/error/);
+  await expect(page.locator("#status")).toContainText("E_LOCAL_MODEL");
+  await expect(select).toHaveValue("edge");
+  await expect(select).toBeEnabled();
+});
+
 test("reports an import failure instead of hiding it", async ({ page }) => {
   await page.goto("/?mock=1&fail=inspect");
   await page.getByRole("button", { name: "Importar libro" }).click();
@@ -76,6 +123,7 @@ test("shows real fragment progress and locks the other render actions", async ({
 
   await expect(page.getByRole("button", { name: "Ensamblar audiolibro" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Importar libro" })).toBeDisabled();
+  await expect(page.locator("#engine-select")).toBeDisabled();
   await expect(
     page.locator("#chapter-list li").first().getByRole("button", { name: "Reproducir" }),
   ).toBeEnabled();

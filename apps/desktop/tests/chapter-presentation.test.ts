@@ -23,6 +23,7 @@ function chapter(overrides: Partial<ChapterView> = {}): ChapterView {
     fragments_total: 2,
     fragments_validated: 0,
     state: "empty",
+    profile: null,
     track: null,
     ...overrides,
   };

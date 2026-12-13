@@ -6,6 +6,7 @@ import type {
   Backend,
   BookView,
   DocumentInfo,
+  EngineChoice,
   RenderSummary,
 } from "./types";
 
@@ -19,6 +20,8 @@ const tauriBackend: Backend = {
   saveResume: (bookPath, chapter, positionMs) =>
     invoke<void>("save_resume", { bookPath, chapter, positionMs }),
   clearResume: (bookPath, chapter) => invoke<void>("clear_resume", { bookPath, chapter }),
+  engineSetting: () => invoke<EngineChoice>("engine_setting"),
+  setEngine: (engine) => invoke<void>("set_engine_setting", { engine }),
   async pickBook() {
     const selected = await open({
       multiple: false,

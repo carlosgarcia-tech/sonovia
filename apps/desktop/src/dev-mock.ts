@@ -12,13 +12,18 @@
 // - `partial=1` leaves one fragment failed.
 // - `seeded=1` starts with every book already rendered and assembled.
 // - `books=2` exposes a second sample book.
+// - `engine=edge|local` starts with that voice and remembers it, like the
+//   real shell does in its store.
+// - `fail=engine` makes the voice switch fail.
 
 import type {
   AssemblySummary,
   Backend,
   BookView,
+  ChapterProfile,
   ChapterState,
   DocumentInfo,
+  EngineChoice,
   RenderSummary,
 } from "./types";
 
@@ -45,6 +50,7 @@ const BOOKS = [
 ] as const satisfies readonly MockBook[];
 
 const TRACK_DURATION_MS = 12_000;
+const ENGINE_KEY = "sonovia.mock.engine";
 
 export function createMockBackend(params: URLSearchParams): Backend {
   const fail = params.get("fail");
@@ -56,12 +62,14 @@ export function createMockBackend(params: URLSearchParams): Backend {
   const books: MockBook[] =
     params.get("books") === "2" ? [...BOOKS] : [BOOKS[0]];
   const audio = sampleAudio();
+  let engine = initialEngine(params);
 
   const totals = new Map<string, number>();
   const validated = new Map<string, number>();
   const assembled = new Set<string>();
   const positions = new Map<string, number>();
   const rendering = new Set<string>();
+  const profiles = new Map<string, ChapterProfile>();
 
   if (seeded) {
     for (const book of books) {
@@ -69,6 +77,7 @@ export function createMockBackend(params: URLSearchParams): Backend {
       totals.set(key, chapterFragments);
       validated.set(key, chapterFragments);
       assembled.add(key);
+      profiles.set(key, profileFor(engine));
     }
   }
 
@@ -107,6 +116,7 @@ export function createMockBackend(params: URLSearchParams): Backend {
           fragments_total: total,
           fragments_validated: done,
           state: chapterState(book.path, index),
+          profile: profiles.get(key) ?? null,
           track: assembled.has(key)
             ? {
                 index,
@@ -175,6 +185,7 @@ export function createMockBackend(params: URLSearchParams): Backend {
           await sleep(delayMs);
           validated.set(key, done);
         }
+        profiles.set(key, profileFor(engine));
         const failed = total - target;
         const summary: RenderSummary = {
           fragments: total,
@@ -230,6 +241,18 @@ export function createMockBackend(params: URLSearchParams): Backend {
       positions.delete(chapterKey(bookPath, chapter));
     },
 
+    async engineSetting() {
+      return engine;
+    },
+
+    async setEngine(requested) {
+      if (fail === "engine") {
+        throw { code: "E_LOCAL_MODEL", message: "Faltan los modelos sin conexión" };
+      }
+      engine = requested;
+      storeEngine(engine);
+    },
+
     async pickBook() {
       if (cancel) {
         return null;
@@ -245,6 +268,50 @@ export function createMockBackend(params: URLSearchParams): Backend {
 
 function chapterKey(bookPath: string, chapter: number): string {
   return `${bookPath}#${chapter}`;
+}
+
+const EDGE_PROFILE: ChapterProfile = {
+  engine: "edge",
+  voice_es: "es-MX-DaliaNeural",
+  voice_en: "en-US-AvaMultilingualNeural",
+};
+
+const LOCAL_PROFILE: ChapterProfile = {
+  engine: "local",
+  voice_es: "es_MX-claude-high",
+  voice_en: "en_US-libritts_r-medium",
+};
+
+function profileFor(engine: EngineChoice): ChapterProfile {
+  return engine === "local" ? LOCAL_PROFILE : EDGE_PROFILE;
+}
+
+function initialEngine(params: URLSearchParams): EngineChoice {
+  const requested = params.get("engine");
+  const engine =
+    requested === "local"
+      ? "local"
+      : requested === "edge"
+        ? "edge"
+        : storedEngine();
+  storeEngine(engine);
+  return engine;
+}
+
+function storedEngine(): EngineChoice {
+  try {
+    return localStorage.getItem(ENGINE_KEY) === "local" ? "local" : "edge";
+  } catch {
+    return "edge";
+  }
+}
+
+function storeEngine(engine: EngineChoice): void {
+  try {
+    localStorage.setItem(ENGINE_KEY, engine);
+  } catch {
+    // A browser with storage disabled keeps the choice for this session only.
+  }
 }
 
 function numberParam(
