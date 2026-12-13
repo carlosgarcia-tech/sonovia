@@ -26,6 +26,18 @@ pub enum TtsError {
     #[error("TTS engine unavailable: {0}")]
     EngineUnavailable(String),
 
+    /// A local voice model is missing, incomplete or cannot be loaded.
+    ///
+    /// Kept apart from [`Self::EngineUnavailable`] so the interface can offer
+    /// to install the models instead of reporting a generic engine failure.
+    #[error("local voice model {voice} is unavailable: {reason}")]
+    LocalModelUnavailable {
+        /// Voice whose model failed.
+        voice: String,
+        /// Why the model cannot be used.
+        reason: String,
+    },
+
     /// The remote service could not be reached or the socket failed.
     #[error("network error: {0}")]
     Network(String),
@@ -51,6 +63,7 @@ impl TtsError {
             Self::InvalidConfig { .. } => "E_CONFIG",
             Self::UnsupportedLanguage(_) => "E_LANGUAGE",
             Self::EngineUnavailable(_) => "E_UNAVAILABLE",
+            Self::LocalModelUnavailable { .. } => "E_LOCAL_MODEL",
             Self::Network(_) => "E_NETWORK",
             Self::Timeout(_) => "E_TIMEOUT",
             Self::Synthesis(_) => "E_SYNTH",
@@ -93,6 +106,14 @@ mod tests {
             TtsError::EngineUnavailable("x".into()).code(),
             "E_UNAVAILABLE"
         );
+        assert_eq!(
+            TtsError::LocalModelUnavailable {
+                voice: "es_MX-claude-high".to_owned(),
+                reason: "missing model.onnx".to_owned()
+            }
+            .code(),
+            "E_LOCAL_MODEL"
+        );
         assert_eq!(TtsError::Network("x".into()).code(), "E_NETWORK");
         assert_eq!(
             TtsError::Timeout(Duration::from_secs(1)).code(),
@@ -109,5 +130,10 @@ mod tests {
         assert!(TtsError::Synthesis("x".into()).is_retryable());
         assert!(!TtsError::EmptyText.is_retryable());
         assert!(!TtsError::EngineUnavailable("x".into()).is_retryable());
+        assert!(!TtsError::LocalModelUnavailable {
+            voice: "es".to_owned(),
+            reason: "missing".to_owned()
+        }
+        .is_retryable());
     }
 }

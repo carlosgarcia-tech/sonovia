@@ -57,13 +57,25 @@ impl TtsEngine for EdgeTtsEngine {
         }
         options.validate()?;
 
+        let output_format =
+            options
+                .format
+                .edge_output_format()
+                .ok_or_else(|| TtsError::InvalidConfig {
+                    field: "format",
+                    reason: format!(
+                        "{} is only produced by the offline engine",
+                        options.format.config_name()
+                    ),
+                })?;
+
         let speak_options = SpeakOptions {
             voice: options.voice.as_str().to_owned(),
             rate: options.rate.clone(),
             volume: options.volume.clone(),
             pitch: options.pitch.clone(),
             boundary: map_boundary(options.boundary),
-            output_format: options.format.edge_name().to_owned(),
+            output_format: output_format.to_owned(),
         };
 
         let client = self.client().await?;
@@ -209,6 +221,24 @@ mod tests {
             .await
             .expect_err("empty text must fail");
         assert!(matches!(error, TtsError::EmptyText));
+    }
+
+    #[tokio::test]
+    async fn rejects_the_offline_only_format_before_reaching_the_network() {
+        let engine = EdgeTtsEngine::new(EdgeConfig::default()).expect("valid config");
+        let mut options = TtsOptions::new(VoiceId::spanish_default());
+        options.format = sonovia_domain::AudioFormat::Mp3Local;
+        let error = engine
+            .synthesize("Hola.", &options)
+            .await
+            .expect_err("edge cannot produce the local profile");
+        assert!(matches!(
+            error,
+            TtsError::InvalidConfig {
+                field: "format",
+                ..
+            }
+        ));
     }
 
     /// Network test. Run explicitly with:

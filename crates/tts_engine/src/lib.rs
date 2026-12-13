@@ -5,14 +5,24 @@
 //! [`sonovia_domain::TtsError`]. [`RetryingEngine`] decorates any engine with
 //! bounded retries for transient failures.
 //!
+//! With the `local` feature, [`LocalTtsEngine`] reads the text with the VITS
+//! models on the CPU and needs no network. The feature is off by default
+//! because it links `espeak-ng` (GPLv3) into the binary.
+//!
 //! Symmetry with the rest of the workspace: only this crate depends on
-//! `edge-tts-rust`. Replacing or adding engines does not touch the application
-//! layer.
+//! `edge-tts-rust` and on the offline engine. Replacing or adding engines does
+//! not touch the application layer.
 
 mod config;
 mod edge;
+#[cfg(feature = "local")]
+mod local;
 mod retry;
 
 pub use config::{EdgeConfig, RetryConfig};
 pub use edge::EdgeTtsEngine;
+#[cfg(feature = "local")]
+pub use local::{
+    LocalConfig, LocalTtsEngine, LocalVoice, BITRATE_KBPS, DEFAULT_THREADS, SAMPLE_RATE,
+};
 pub use retry::RetryingEngine;
