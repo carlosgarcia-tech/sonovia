@@ -2,6 +2,19 @@
 
 Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Esquema de base de datos v4: perfil de render por capítulo (`render_engine`,
+  `render_voice_es`, `render_voice_en`), motor y voz por fragmento, y tabla
+  `settings`. Las bases v1–v3 se migran al abrirlas sin reescribir el audio ya
+  generado; un `NULL` significa «Edge heredado».
+- `EngineChoice` (`edge` | `local`) y `SettingsStore`: la elección de motor se
+  guarda junto a la biblioteca, `edge` es el valor por defecto y un valor
+  desconocido se reporta como `E_STORE_CORRUPT` en vez de caer a Edge en
+  silencio.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

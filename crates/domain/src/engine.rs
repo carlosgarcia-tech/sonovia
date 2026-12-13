@@ -63,6 +63,45 @@ impl fmt::Display for VoiceId {
     }
 }
 
+/// Engine that produces the audio.
+///
+/// The choice is manual and sticky: Edge stays the default and the local
+/// engine is only used after the user selects it. Nothing in the pipeline
+/// switches engines on its own, so a network failure never silently changes
+/// the voice the user asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EngineChoice {
+    /// Online Edge engine, the historical default.
+    #[default]
+    Edge,
+    /// Offline engine that runs on the CPU.
+    Local,
+}
+
+impl EngineChoice {
+    /// Stable name used in configuration, settings and metadata.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Edge => "edge",
+            Self::Local => "local",
+        }
+    }
+
+    /// Parses a stored or configured value.
+    ///
+    /// Matching ignores surrounding whitespace and case so a hand-edited
+    /// configuration file behaves like the selector. Returns `None` for any
+    /// other value; callers decide whether that is bad configuration or a
+    /// corrupt stored setting.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "edge" => Some(Self::Edge),
+            "local" => Some(Self::Local),
+            _ => None,
+        }
+    }
+}
+
 /// One synthesis request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TtsOptions {
@@ -164,6 +203,33 @@ fn validate_pitch(value: &str) -> TtsResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edge_is_the_default_engine() {
+        assert_eq!(EngineChoice::default(), EngineChoice::Edge);
+    }
+
+    #[test]
+    fn engine_names_round_trip() {
+        for choice in [EngineChoice::Edge, EngineChoice::Local] {
+            assert_eq!(EngineChoice::parse(choice.as_str()), Some(choice));
+        }
+        assert_eq!(EngineChoice::as_str(EngineChoice::Edge), "edge");
+        assert_eq!(EngineChoice::as_str(EngineChoice::Local), "local");
+    }
+
+    #[test]
+    fn parses_engine_ignoring_case_and_padding() {
+        assert_eq!(EngineChoice::parse("  LOCAL \n"), Some(EngineChoice::Local));
+        assert_eq!(EngineChoice::parse("Edge"), Some(EngineChoice::Edge));
+    }
+
+    #[test]
+    fn rejects_unknown_engines() {
+        assert_eq!(EngineChoice::parse(""), None);
+        assert_eq!(EngineChoice::parse("online"), None);
+        assert_eq!(EngineChoice::parse("edge-local"), None);
+    }
 
     #[test]
     fn trims_and_accepts_short_voice_names() {

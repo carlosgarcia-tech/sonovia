@@ -23,6 +23,7 @@ mod error;
 mod language;
 mod library;
 mod playback;
+mod settings;
 mod store;
 mod store_error;
 mod text;
@@ -33,11 +34,12 @@ pub use document::{
     ChapterContent, ChapterSummary, DocumentFormat, DocumentMetadata, DocumentOutline,
 };
 pub use document_error::{DocumentError, DocumentResult};
-pub use engine::{TtsEngine, TtsOptions, VoiceId};
+pub use engine::{EngineChoice, TtsEngine, TtsOptions, VoiceId};
 pub use error::{TtsError, TtsResult};
 pub use language::Language;
 pub use library::{ChapterMeta, LibraryStore};
 pub use playback::{PlaybackPosition, PlaybackStore};
+pub use settings::SettingsStore;
 pub use store::{
     AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, FragmentId, FragmentRecord,
     FragmentState,

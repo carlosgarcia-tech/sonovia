@@ -29,6 +29,15 @@ pub enum StoreError {
         /// Version this build understands.
         expected: u32,
     },
+
+    /// A stored value does not match any value this build understands.
+    #[error("corrupt store value in {context}: {reason}")]
+    Corrupt {
+        /// Operation that read the value.
+        context: &'static str,
+        /// What was found and why it cannot be used.
+        reason: String,
+    },
 }
 
 impl StoreError {
@@ -38,6 +47,7 @@ impl StoreError {
             Self::Storage { .. } => "E_STORE",
             Self::NotFound { .. } => "E_STORE_NOT_FOUND",
             Self::IncompatibleSchema { .. } => "E_STORE_SCHEMA",
+            Self::Corrupt { .. } => "E_STORE_CORRUPT",
         }
     }
 }
@@ -74,6 +84,14 @@ mod tests {
             }
             .code(),
             "E_STORE_SCHEMA"
+        );
+        assert_eq!(
+            StoreError::Corrupt {
+                context: "read engine setting",
+                reason: "unknown engine \"magic\"".to_owned(),
+            }
+            .code(),
+            "E_STORE_CORRUPT"
         );
     }
 }
