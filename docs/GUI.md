@@ -1,6 +1,6 @@
 # GUI de Sonovia
 
-Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.8.0).
+Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.10.0).
 Describe la ventana, las pantallas, los estados, los flujos completos, los
 errores visibles y los datos que la interfaz guarda.
 
@@ -64,7 +64,8 @@ redimensionable y no tiene menú, bandeja del sistema ni varias pestañas.
 - Cada operación escribe un mensaje nuevo.
 - Los errores se muestran en rojo y en negrita (`class="status error"`).
 - El siguiente mensaje correcto vuelve al estilo normal.
-- No hay diálogos modales, notificaciones emergentes ni botón de cerrar.
+- Los avisos de operación no usan diálogos. Las licencias de terceros y la
+  descarga de modelos sí abren un `<dialog>` modal.
 - El texto es accesible: `role="status"` y `aria-live="polite"`.
 - Al lado hay una barra `<progress>` con etiqueta accesible. Es indeterminada
   mientras no se conoce el total y determinada cuando hay datos reales.
@@ -121,6 +122,24 @@ Además de los errores con código, la interfaz puede mostrar:
 | `No se pudo iniciar Sonovia.` | Falló el arranque antes de crear la app. |
 | `Falta el elemento #<id> en la interfaz` | El HTML no contiene un elemento esperado; es un fallo de desarrollo. |
 | `Ha ocurrido un error inesperado.` | El rechazo no tiene forma de error reconocible. |
+
+### 3.4 Selector de voz y descarga de modelos
+
+La cabecera tiene un selector `Voz` con dos opciones: `En línea (Edge)` y
+`Sin conexión (CPU)`. La elección se guarda en la base y sobrevive al reinicio.
+
+- Con `En línea (Edge)` aparece el aviso de que el texto se envía al servicio de
+  Microsoft Edge. Con la voz local el aviso desaparece.
+- El selector se bloquea mientras hay una operación o un cambio de voz en curso.
+- Si el cambio a la voz local falla porque faltan los modelos, la app abre el
+  diálogo **Descargar voces sin conexión** con el tamaño de la descarga
+  (149 MB), una barra de avance por fase y los botones `Descargar`,
+  `Ahora no`/`Cancelar` y, tras un fallo, `Reintentar` y `Cerrar`.
+- La descarga se verifica con SHA-256 y solo se instala al descomprimirse por
+  completo. Cancelar o fallar no deja modelos incompletos ni cambia la voz
+  activa.
+- Si la voz guardada es la local y faltan los modelos, la app arranca igual;
+  renderizar responde `E_LOCAL_MODEL` y la descarga se ofrece al elegir la voz.
 
 ## 4. Pantalla: biblioteca vacía
 
@@ -511,6 +530,19 @@ capítulo.
 
 Los detalles completos de la capa de aplicación están en
 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) y en los ADR de `docs/decisions/`.
+
+### 10.5 Modelos y voz sin conexión
+
+| Código | Cuándo aparece |
+| --- | --- |
+| `E_LOCAL_MODEL` | Se elige la voz local sin modelos, o se renderiza con ella sin ellos. |
+| `E_CONFIG` | La build no incluye el motor local o el nombre de motor es desconocido. |
+| `E_MODEL_BUSY` | Ya hay una descarga de modelos en curso. |
+| `E_MODEL_NETWORK` | No se pudo conectar o el servidor cortó la descarga. |
+| `E_MODEL_CHECKSUM` | El tamaño o el SHA-256 no coinciden con los fijados. |
+| `E_MODEL_ARCHIVE` | El `.tar.bz2` no se puede descomprimir o le faltan archivos. |
+| `E_MODEL_CANCELLED` | El usuario canceló la descarga. |
+| `E_MODEL_IO` | Fallo local al guardar, mover o instalar los modelos. |
 
 ## 11. Datos que guarda la GUI
 

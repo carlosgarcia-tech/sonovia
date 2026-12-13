@@ -25,6 +25,7 @@ apps/cli
 apps/desktop/src-tauri   (workspace propio, excluido del raíz)
  ├── sonovia-application
  ├── sonovia-audio
+ ├── sonovia-models
  ├── sonovia-persistence
  ├── sonovia-tts
  └── sonovia-domain
@@ -45,6 +46,9 @@ Reglas que se cumplen:
 - `sonovia-persistence` es el **único** crate que conoce SQL y `rusqlite`.
 - `sonovia-audio` es el **único** crate que conoce el formato MP3 y su
   ensamblado.
+- `sonovia-models` es el **único** crate que conoce la descarga, verificación e
+  instalación de las voces; no depende de ningún otro crate de Sonovia y solo
+  lo usa el escritorio.
 - `sonovia-application` orquesta texto, documentos, un `TtsEngine` inyectado y
   un `AudiobookStore` inyectado.
 - `apps/cli` compone todo; no contiene reglas de negocio.
@@ -150,6 +154,20 @@ Contratos puros:
 - No invoca procesos externos, no usa red y produce el mismo archivo en Linux y
   Windows.
 - Errores tipados: sin fragmentos, fragmento vacío, formato inválido y E/S.
+
+### `sonovia-models`
+
+- `ModelManager`: catálogo de las dos voces con URL, tamaño y SHA-256 fijados.
+- `status` informa de las voces que faltan y de los bytes que sumaría la
+  descarga; considera incompleta una voz sin `model.onnx`, `tokens.txt` o
+  `espeak-ng-data` con contenido.
+- `download_missing` descarga en streaming, comprueba tamaño y SHA-256,
+  descomprime el `.tar.bz2` rechazando rutas que escapan del staging y solo
+  entonces mueve la voz a su carpeta definitiva.
+- `DownloadControl` permite cancelar entre bloques y entre entradas del
+  archivo; el staging se borra siempre, también al fallar o cancelar.
+- La voz inglesa reutiliza el `espeak-ng-data` de la española cuando su paquete
+  no lo incluye, sin anidar la carpeta al reinstalar.
 
 ### `sonovia-application`
 

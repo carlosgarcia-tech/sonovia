@@ -106,6 +106,21 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
   timeouts, el reintento explícito de fragmentos agotados y la reproducción
   mientras se renderiza.
 
+## Etapa 10 — Voz sin conexión y descarga de modelos (completada)
+
+- Motor local opcional (`--engine local`, `local` activado por defecto) con dos
+  voces Piper: `es_MX-claude-high` y `en_US-libritts_r-medium`.
+- Un solo modelo en memoria, carga perezosa y dos hilos; nunca cambia a Edge ni
+  mezcla motores dentro de un capítulo.
+- Selector de voz en la app que persiste la elección y avisa del envío de texto
+  a Edge solo cuando ese motor está activo.
+- Crate `sonovia-models`: descarga con progreso y cancelación, verificación de
+  tamaño y SHA-256, extracción segura e instalación atómica.
+- Descarga desde la app con tamaño, avance por fase y reintento; una descarga
+  cancelada o incompleta nunca queda como válida.
+- Atribución de licencias en la app y en `THIRD_PARTY_LICENSES.md`.
+- ADR `0010-offline-model-download.md`.
+
 ## Fuera de alcance por ahora
 
 - OCR de libros escaneados.
