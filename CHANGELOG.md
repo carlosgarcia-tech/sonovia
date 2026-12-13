@@ -24,8 +24,8 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 - Sección «Licencias de terceros» en el pie de la app: licencia del proyecto,
   las dos voces locales (`es_MX-claude-high`, Apache-2.0;
   `en_US-libritts_r-medium`, CC BY 4.0), sherpa-onnx, espeak-ng y LAME.
-- `docs/BUILDING.md` con los requisitos y los pasos para compilar el núcleo, la
-  CLI, los modelos y la app de escritorio desde el código fuente.
+- `docs/WORKFLOW.md` con los requisitos y el flujo completo: compilar el núcleo
+  y la CLI, descargar los modelos, ejecutar la app, usar el CLI y probar.
 - CI: prueba la CLI con `--no-default-features` para mantener honesta la ruta
   sin motor local; la app de escritorio se compila y prueba con el motor local
   por defecto en Linux y Windows.

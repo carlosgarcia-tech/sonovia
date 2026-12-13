@@ -60,7 +60,7 @@ Si publicas un binario o un instalador de Sonovia:
 
 1. Incluye `LICENSE`, `THIRD_PARTY_LICENSES.md` y el directorio `licenses/`.
 2. Ofrece el código fuente correspondiente a ese binario, con las instrucciones
-   de [`docs/BUILDING.md`](BUILDING.md).
+   de [`docs/WORKFLOW.md`](WORKFLOW.md).
 3. No retires los avisos de copyright de las dependencias.
 4. Si modificas Sonovia, distribuye la versión modificada bajo GPL-3.0-or-later.
 5. Para LAME, conserva la posibilidad de reenlazar: el código y las
