@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use sonovia_domain::{StoreError, StoreResult};
 
 /// Schema version understood by this build.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS books (
@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS chapters (
     text TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    render_engine TEXT,
+    render_voice_es TEXT,
+    render_voice_en TEXT,
     UNIQUE(book_id, chapter_index)
 );
 
@@ -49,6 +52,8 @@ CREATE TABLE IF NOT EXISTS fragments (
     attempts INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    engine TEXT,
+    voice TEXT,
     UNIQUE(chapter_id, fragment_index)
 );
 
@@ -61,7 +66,13 @@ CREATE TABLE IF NOT EXISTS playback_positions (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-PRAGMA user_version = 3;
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+PRAGMA user_version = 4;
 "#;
 
 /// Rewrites the v2 fragment-based marks into chapter-time marks.
@@ -95,6 +106,22 @@ SELECT p.chapter_id,
        p.updated_at
 FROM playback_positions_v2 p;
 DROP TABLE playback_positions_v2;
+COMMIT;
+"#;
+
+/// Adds the render profile and the settings table introduced in v4.
+///
+/// A `NULL` render engine means the audio was produced by Edge before v4, so
+/// existing rows keep their meaning without a rewrite. `settings` is created
+/// by [`SCHEMA`] itself; only the columns need `ALTER TABLE`, which SQLite
+/// cannot express idempotently.
+const MIGRATE_V3_TO_V4: &str = r#"
+BEGIN;
+ALTER TABLE chapters ADD COLUMN render_engine TEXT;
+ALTER TABLE chapters ADD COLUMN render_voice_es TEXT;
+ALTER TABLE chapters ADD COLUMN render_voice_en TEXT;
+ALTER TABLE fragments ADD COLUMN engine TEXT;
+ALTER TABLE fragments ADD COLUMN voice TEXT;
 COMMIT;
 "#;
 
@@ -138,15 +165,33 @@ fn configure(connection: Connection, persistent: bool) -> StoreResult<Connection
             expected: SCHEMA_VERSION,
         });
     }
+    migrate(&connection, version)?;
+    connection
+        .execute_batch(SCHEMA)
+        .map_err(|error| storage("create schema", error))?;
+    Ok(connection)
+}
+
+/// Applies every migration the database still needs.
+///
+/// Steps are keyed by the exact version that needs them, not by "anything
+/// older": a future v5 must not re-run the v4 `ALTER TABLE` statements, which
+/// would fail on duplicate columns. Version 0 is a fresh database, created
+/// whole by [`SCHEMA`].
+fn migrate(connection: &Connection, version: u32) -> StoreResult<()> {
     if version == 2 {
         connection
             .execute_batch(MIGRATE_V2_TO_V3)
             .map_err(|error| storage("migrate schema v2 to v3", error))?;
     }
-    connection
-        .execute_batch(SCHEMA)
-        .map_err(|error| storage("create schema", error))?;
-    Ok(connection)
+    // v1, v2 and v3 share the tables that v4 extends; their columns are added
+    // in one step, and the transaction makes it all-or-nothing.
+    if (1..4).contains(&version) {
+        connection
+            .execute_batch(MIGRATE_V3_TO_V4)
+            .map_err(|error| storage("migrate schema v3 to v4", error))?;
+    }
+    Ok(())
 }
 
 fn read_version(connection: &Connection) -> StoreResult<u32> {
