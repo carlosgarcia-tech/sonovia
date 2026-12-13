@@ -14,6 +14,11 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
   guarda junto a la biblioteca, `edge` es el valor por defecto y un valor
   desconocido se reporta como `E_STORE_CORRUPT` en vez de caer a Edge en
   silencio.
+- Motor de voz sin conexión (`LocalTtsEngine`) detrás de la feature `local`,
+  apagada por defecto para no enlazar espeak-ng en la compilación normal:
+  carga perezosa de un solo modelo a la vez, MP3 mono de 22,05 kHz y 96 kbps
+  por fragmento, y duración tomada de las muestras. Un modelo ausente se
+  reporta como `E_LOCAL_MODEL`; el motor nunca cambia a Edge por su cuenta.
 
 ### Changed
 
