@@ -96,6 +96,30 @@
       </section>
     </main>
 
+    <footer class="app-footer">
+      <p>
+        Sonovia es software libre bajo <strong>GPL-3.0-or-later</strong>.
+        <button id="licenses-button" class="link-button" type="button">
+          Licencias de terceros
+        </button>
+      </p>
+    </footer>
+
+    <dialog id="licenses-dialog" class="licenses-dialog" aria-labelledby="licenses-title">
+      <div class="licenses-heading">
+        <h2 id="licenses-title">Licencias de terceros</h2>
+        <form method="dialog">
+          <button type="submit">Cerrar</button>
+        </form>
+      </div>
+      <p class="hint">Voces, motor y dependencias que hacen posible Sonovia.</p>
+      <div id="licenses-content"></div>
+      <p class="hint">
+        La lista completa, con el texto de cada licencia, está en
+        <code>THIRD_PARTY_LICENSES.md</code>.
+      </p>
+    </dialog>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

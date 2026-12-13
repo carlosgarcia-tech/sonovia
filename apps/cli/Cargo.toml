@@ -9,7 +9,10 @@ authors.workspace = true
 repository.workspace = true
 
 [features]
-# The offline engine links sherpa-onnx, which bundles espeak-ng (GPLv3).
+# Sonovia is GPL-3.0-or-later. The offline engine is part of the normal build
+# because it links sherpa-onnx and espeak-ng (GPLv3); `--no-default-features`
+# still produces a CLI without it.
+default = ["local"]
 local = ["sonovia-tts/local"]
 
 [lints]

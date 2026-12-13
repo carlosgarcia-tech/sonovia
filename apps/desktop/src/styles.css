@@ -369,6 +369,69 @@ audio {
   display: none;
 }
 
+.app-footer {
+  padding: 0.5rem 2rem 1.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.app-footer p {
+  margin: 0;
+}
+
+.link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+}
+
+.licenses-dialog {
+  width: min(46rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
+}
+
+.licenses-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.licenses-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.licenses-heading h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.license-list {
+  margin: 0.75rem 0;
+}
+
+.license-list dt {
+  margin-top: 0.85rem;
+  font-weight: 600;
+}
+
+.license-list dd {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
 @media (max-width: 800px) {
   .layout {
     grid-template-columns: 1fr;
@@ -389,6 +452,10 @@ audio {
 
   .engine-notice {
     padding: 0.5rem 1rem 0;
+  }
+
+  .app-footer {
+    padding: 0.5rem 1rem 1.25rem;
   }
 
   .status-row {

@@ -205,7 +205,9 @@ fn build_local_engine(settings: &TtsSettings) -> TtsResult<Arc<dyn TtsEngine>> {
 
 /// Builds the offline engine, which this build does not include.
 ///
-/// The feature is off by default because the engine links espeak-ng (GPLv3).
+/// The feature is enabled by default in the normal build, which means the
+/// binary links espeak-ng (GPLv3). A build made with `--no-default-features`
+/// can still use this fallback.
 #[cfg(not(feature = "local"))]
 fn build_local_engine(_settings: &TtsSettings) -> TtsResult<Arc<dyn TtsEngine>> {
     Err(TtsError::InvalidConfig {
