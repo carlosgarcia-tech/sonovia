@@ -39,6 +39,12 @@ import {
   timeSummary,
 } from "./player";
 import {
+  nextTarget,
+  previousTarget,
+  type NavigationChapter,
+  type PreviousTarget,
+} from "./playback-nav";
+import {
   calculateRenderProgress,
   renderProgressDetail,
   type RenderProgress,
@@ -69,19 +75,21 @@ interface Elements {
   libraryEmpty: HTMLParagraphElement;
   bookPanel: HTMLElement;
   bookTitle: HTMLHeadingElement;
-  bookMeta: HTMLParagraphElement;
+  bookMeta: HTMLElement;
   assembleButton: HTMLButtonElement;
   chapterList: HTMLUListElement;
   outlinePanel: HTMLElement;
   outlineTitle: HTMLHeadingElement;
-  outlineMeta: HTMLParagraphElement;
+  outlineMeta: HTMLElement;
   outlineList: HTMLUListElement;
   outlineClose: HTMLButtonElement;
   player: HTMLElement;
-  playerState: HTMLParagraphElement;
-  playerTitle: HTMLHeadingElement;
-  playerResume: HTMLParagraphElement;
+  playerState: HTMLElement;
+  playerTitle: HTMLElement;
+  playerResume: HTMLElement;
   playButton: HTMLButtonElement;
+  previousButton: HTMLButtonElement;
+  nextButton: HTMLButtonElement;
   seek: HTMLInputElement;
   timeLabel: HTMLSpanElement;
   audio: HTMLAudioElement;
@@ -123,19 +131,21 @@ export function collectElements(): Elements {
     libraryEmpty: element("library-empty", HTMLParagraphElement),
     bookPanel: element("book-panel", HTMLElement),
     bookTitle: element("book-title", HTMLHeadingElement),
-    bookMeta: element("book-meta", HTMLParagraphElement),
+    bookMeta: element("book-meta", HTMLElement),
     assembleButton: element("assemble-button", HTMLButtonElement),
     chapterList: element("chapter-list", HTMLUListElement),
     outlinePanel: element("outline-panel", HTMLElement),
     outlineTitle: element("outline-title", HTMLHeadingElement),
-    outlineMeta: element("outline-meta", HTMLParagraphElement),
+    outlineMeta: element("outline-meta", HTMLElement),
     outlineList: element("outline-list", HTMLUListElement),
     outlineClose: element("outline-close", HTMLButtonElement),
     player: element("player", HTMLElement),
-    playerState: element("player-state", HTMLParagraphElement),
-    playerTitle: element("player-title", HTMLHeadingElement),
-    playerResume: element("player-resume", HTMLParagraphElement),
+    playerState: element("player-state", HTMLElement),
+    playerTitle: element("player-title", HTMLElement),
+    playerResume: element("player-resume", HTMLElement),
     playButton: element("play-button", HTMLButtonElement),
+    previousButton: element("prev", HTMLButtonElement),
+    nextButton: element("next", HTMLButtonElement),
     seek: element("seek", HTMLInputElement),
     timeLabel: element("time-label", HTMLSpanElement),
     audio: element("audio", HTMLAudioElement),
@@ -179,10 +189,16 @@ export class App {
   private suppressPauseSave = false;
   private playToken = 0;
   private completionResolve: ((choice: CompletionChoice | null) => void) | null = null;
+  private readonly onBookChange: ((path: string) => void) | undefined;
 
-  constructor(backend: Backend, elements: Elements) {
+  constructor(
+    backend: Backend,
+    elements: Elements,
+    hooks: { onBookChange?: (path: string) => void } = {},
+  ) {
     this.backend = backend;
     this.elements = elements;
+    this.onBookChange = hooks.onBookChange;
   }
 
   async start(): Promise<void> {
@@ -191,6 +207,23 @@ export class App {
     renderLicenseNotices(this.elements.licensesContent);
     await this.loadEngine();
     await this.refreshLibrary();
+  }
+
+  /** Chapter the player is showing, used by the voice-simulation window. */
+  currentChapter(): { index: number; title: string } | null {
+    if (this.active) {
+      return { index: this.active.chapter.index, title: this.active.chapter.title };
+    }
+    const book = this.selected;
+    const chapter = book?.chapters[0];
+    return book && chapter
+      ? { index: chapter.index, title: chapter.title }
+      : null;
+  }
+
+  /** Path of the book currently shown, used to restore its cover. */
+  selectedBookPath(): string | null {
+    return this.selected?.path ?? this.outline?.path ?? null;
   }
 
   private bindEvents(): void {
@@ -215,6 +248,11 @@ export class App {
       this.settleCompletion(null);
     });
     this.elements.playButton.addEventListener("click", () => this.togglePlay());
+    this.elements.previousButton.addEventListener("click", () => this.goPrevious());
+    this.elements.nextButton.addEventListener("click", () => void this.goNext());
+    // Must precede the first `src` so Web Audio can read the asset without
+    // tainting the media element.
+    this.elements.audio.crossOrigin = "anonymous";
     this.elements.seek.addEventListener("input", () => {
       const audio = this.elements.audio;
       audio.currentTime = Number(this.elements.seek.value) / 1_000;
@@ -742,14 +780,14 @@ export class App {
       const item = document.createElement("li");
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "library-item";
+      button.className = "book-item library-item";
       if (book.path === this.selected?.path) {
         button.setAttribute("aria-current", "true");
       }
-      const heading = document.createElement("span");
+      const heading = document.createElement("strong");
       heading.className = "library-title";
       heading.textContent = book.title ?? fileName(book.path);
-      const meta = document.createElement("span");
+      const meta = document.createElement("small");
       meta.className = "library-meta";
       const ready = book.chapters.filter((chapter) => chapter.track?.available).length;
       meta.textContent = `${book.chapters.length} capítulo(s) · ${ready} listo(s) para escuchar`;
@@ -775,6 +813,11 @@ export class App {
     const authors = book.authors.length > 0 ? book.authors.join(", ") : "Autor desconocido";
     const language = book.language ? ` · ${book.language}` : "";
     this.elements.bookMeta.textContent = `${authors}${language}`;
+    const coverTitle = document.getElementById("cvT");
+    if (coverTitle) {
+      coverTitle.textContent = book.title ?? fileName(book.path);
+    }
+    this.onBookChange?.(book.path);
 
     const list = this.elements.chapterList;
     list.replaceChildren();
@@ -788,15 +831,24 @@ export class App {
         this.playback,
       );
       const item = document.createElement("li");
-      item.className = "chapter";
+      item.className = "chap chapter";
+      const isCurrent =
+        active?.bookPath === book.path && active.chapterIndex === chapter.index;
+      if (isCurrent) {
+        item.setAttribute("aria-current", "true");
+      }
       if (presentation.ariaBusy) {
         item.setAttribute("aria-busy", "true");
       }
 
+      const number = document.createElement("span");
+      number.className = "n";
+      number.textContent = `${chapter.index}.`;
+
       const info = document.createElement("div");
       info.className = "chapter-info";
       const title = document.createElement("h3");
-      title.textContent = `${chapter.index}. ${chapter.title}`;
+      title.textContent = chapter.title;
       const details = document.createElement("p");
       details.className = "meta chapter-state";
       details.textContent = presentation.stateText;
@@ -826,7 +878,7 @@ export class App {
         actions.append(hint);
       }
 
-      item.append(info, actions);
+      item.append(number, info, actions);
       list.append(item);
     }
   }
@@ -839,7 +891,9 @@ export class App {
     const button = document.createElement("button");
     button.type = "button";
     if (action.primary) {
-      button.className = "primary";
+      button.className = "btn pri";
+    } else {
+      button.className = "btn";
     }
     setButton(button, action.label, action.busy, action.disabled);
     button.addEventListener("click", () =>
@@ -934,6 +988,93 @@ export class App {
     }
   }
 
+  private navigationChapters(): NavigationChapter[] {
+    const active = this.active;
+    if (!active) {
+      return [];
+    }
+    const book =
+      this.books.find((item) => item.path === active.bookPath) ??
+      (this.selected?.path === active.bookPath ? this.selected : null);
+    return (
+      book?.chapters.map((chapter) => ({
+        index: chapter.index,
+        hasAudio: Boolean(chapter.track?.available),
+      })) ?? []
+    );
+  }
+
+  private navigationBook(): BookView | null {
+    const active = this.active;
+    if (!active) {
+      return null;
+    }
+    return (
+      this.books.find((item) => item.path === active.bookPath) ??
+      (this.selected?.path === active.bookPath ? this.selected : null)
+    );
+  }
+
+  private goPrevious(): void {
+    const active = this.active;
+    if (!active) {
+      return;
+    }
+    const target: PreviousTarget | null = previousTarget(
+      this.elements.audio.currentTime * 1_000,
+      active.chapter.index,
+      this.navigationChapters(),
+    );
+    if (!target) {
+      return;
+    }
+    if (target.kind === "restart") {
+      this.elements.audio.currentTime = 0;
+      this.renderTime();
+      return;
+    }
+    const book = this.navigationBook();
+    const chapter = book?.chapters.find((item) => item.index === target.index);
+    if (book && chapter) {
+      void this.startPlayback(book, chapter);
+    }
+  }
+
+  private async goNext(): Promise<void> {
+    const active = this.active;
+    if (!active) {
+      return;
+    }
+    const target = nextTarget(active.chapter.index, this.navigationChapters());
+    if (!target) {
+      return;
+    }
+    const book = this.navigationBook();
+    const chapter = book?.chapters.find((item) => item.index === target.index);
+    if (book && chapter) {
+      await this.startPlayback(book, chapter);
+    }
+  }
+
+  private updateNavigation(): void {
+    const active = this.active;
+    if (!active) {
+      this.elements.previousButton.disabled = true;
+      this.elements.nextButton.disabled = true;
+      return;
+    }
+    const chapters = this.navigationChapters();
+    this.elements.previousButton.disabled =
+      this.playback === "loading" ||
+      previousTarget(
+        this.elements.audio.currentTime * 1_000,
+        active.chapter.index,
+        chapters,
+      ) === null;
+    this.elements.nextButton.disabled =
+      this.playback === "loading" || nextTarget(active.chapter.index, chapters) === null;
+  }
+
   private togglePlay(): void {
     const audio = this.elements.audio;
     if (!this.active || this.playback === "loading") {
@@ -960,6 +1101,9 @@ export class App {
 
   private setPlayback(state: PlaybackState): void {
     this.playback = state;
+    const playing = state === "playing";
+    document.documentElement.toggleAttribute("data-playing", playing);
+    document.body.toggleAttribute("data-playing", playing);
     this.renderPlayback();
     this.renderPanels();
   }
@@ -967,22 +1111,52 @@ export class App {
   private renderPlayback(): void {
     if (!this.active) {
       this.elements.player.hidden = true;
+      this.updateNavigation();
       return;
     }
     this.elements.player.hidden = false;
     this.elements.playerState.textContent = playbackLabel(this.playback);
     switch (this.playback) {
       case "loading":
-        setButton(this.elements.playButton, "Cargando…", true, true);
+        this.renderPlayButton("Cargando…", true, true);
         break;
       case "playing":
-        setButton(this.elements.playButton, "Pausar", false, false);
+        this.renderPlayButton("Pausar", false, false);
         break;
       case "paused":
-        setButton(this.elements.playButton, "Reanudar", false, false);
+        this.renderPlayButton("Reanudar", false, false);
         break;
       default:
-        setButton(this.elements.playButton, "Reproducir", false, false);
+        this.renderPlayButton("Reproducir", false, false);
+    }
+    this.updateNavigation();
+  }
+
+  /**
+   * The play button is an icon button, so its label lives in `#play-label`.
+   * Replacing the button's children would delete the two SVG icons.
+   */
+  private renderPlayButton(label: string, busy: boolean, disabled: boolean): void {
+    const button = this.elements.playButton;
+    button.disabled = disabled;
+    button.setAttribute("aria-label", label);
+    if (busy) {
+      button.setAttribute("aria-busy", "true");
+    } else {
+      button.removeAttribute("aria-busy");
+    }
+    const labelElement = button.querySelector<HTMLElement>("#play-label");
+    if (labelElement) {
+      labelElement.textContent = label;
+    }
+    let spinner = button.querySelector<HTMLElement>(".spinner");
+    if (busy && !spinner) {
+      spinner = document.createElement("span");
+      spinner.className = "spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      button.prepend(spinner);
+    } else if (!busy && spinner) {
+      spinner.remove();
     }
   }
 
@@ -1052,10 +1226,11 @@ export class App {
     this.elements.seek.value = String(Math.floor(positionMs));
     this.elements.seek.max = String(Math.floor(durationMs));
     this.elements.seek.style.setProperty(
-      "--progress",
+      "--p",
       `${progressPercent(positionMs, durationMs)}%`,
     );
     this.elements.timeLabel.textContent = timeSummary(positionMs, durationMs);
+    this.updateNavigation();
   }
 
   private renderOutline(outline: DocumentInfo): void {
@@ -1069,6 +1244,7 @@ export class App {
     const authors =
       outline.authors.length > 0 ? outline.authors.join(", ") : "Autor desconocido";
     this.elements.outlineMeta.textContent = `${authors} · ${outline.format.toUpperCase()} · ${outline.chapters.length} capítulo(s)`;
+    this.onBookChange?.(outline.path);
     const list = this.elements.outlineList;
     list.replaceChildren();
     for (const chapter of outline.chapters) {
@@ -1078,14 +1254,17 @@ export class App {
         this.operation,
       );
       const item = document.createElement("li");
-      item.className = "chapter";
+      item.className = "chap chapter";
       if (presentation.ariaBusy) {
         item.setAttribute("aria-busy", "true");
       }
+      const number = document.createElement("span");
+      number.className = "n";
+      number.textContent = `${chapter.index}.`;
       const info = document.createElement("div");
       info.className = "chapter-info";
       const title = document.createElement("h3");
-      title.textContent = `${chapter.index}. ${chapter.title}`;
+      title.textContent = chapter.title;
       const meta = document.createElement("p");
       meta.className = "meta chapter-state";
       meta.textContent = presentation.stateText;
@@ -1098,6 +1277,7 @@ export class App {
       actions.className = "chapter-actions";
       const render = document.createElement("button");
       render.type = "button";
+      render.className = "btn";
       setButton(
         render,
         presentation.action.label,
@@ -1109,7 +1289,7 @@ export class App {
       );
       actions.append(render);
 
-      item.append(info, actions);
+      item.append(number, info, actions);
       list.append(item);
     }
   }

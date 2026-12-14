@@ -28,6 +28,14 @@ describe("license notices", () => {
     expect(byComponent.get("LAME (mp3lame-encoder)")).toBe("LGPL-3.0");
   });
 
+  it("attributes the wave and the bundled fonts", () => {
+    const byComponent = new Map(
+      LICENSE_NOTICES.map((notice) => [notice.component, notice.license]),
+    );
+    expect(byComponent.get("siriwave")).toBe("MIT");
+    expect(byComponent.get("Tipografías (@fontsource)")).toBe("OFL-1.1 / Apache-2.0");
+  });
+
   it("keeps every notice documented", () => {
     for (const notice of LICENSE_NOTICES) {
       expect(notice.detail.length).toBeGreaterThan(20);

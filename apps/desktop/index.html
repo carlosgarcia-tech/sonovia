@@ -1,109 +1,269 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="matte">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sonovia</title>
-    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="/src/styles/themes.css" />
+    <link rel="stylesheet" href="/src/styles/voice.css" />
+    <link rel="stylesheet" href="/src/styles/wave.css" />
+    <link rel="stylesheet" href="/src/styles/app.css" />
   </head>
   <body>
-    <header class="app-header">
-      <div>
-        <h1>Sonovia</h1>
-        <p class="tagline">Tus libros, escuchados por capítulos.</p>
-      </div>
-      <div class="header-actions">
-        <label class="engine-picker" for="engine-select">
-          <span>Voz</span>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <filter id="liq" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence type="fractalNoise" baseFrequency=".008 .014" numOctaves="2" seed="4" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="34" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+      <symbol id="play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.2" /><rect x="14" y="5" width="4" height="14" rx="1.2" /></symbol>
+      <symbol id="brush" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-1.3-1-1.5-1-2.7 0-1 .8-1.5 1.8-1.5H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="15" cy="7.5" r="1" /></symbol>
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
+    </svg>
+
+    <div class="wall"></div>
+    <div class="aurora"><i></i><i></i><i></i></div>
+    <canvas id="fx"></canvas>
+    <div id="char"><img alt="" /></div>
+
+    <div class="app" id="app">
+      <header class="rise">
+        <div>
+          <h1>Sonovia</h1>
+          <p>Tus libros, escuchados por capítulos.</p>
+        </div>
+        <div class="tools">
+          <label for="engine-select">Voz</label>
           <select id="engine-select" disabled></select>
-        </label>
-        <button id="import-button" class="primary" type="button">Importar libro</button>
-      </div>
-    </header>
+          <button class="btn" id="openUI" type="button" aria-label="Apariencia">
+            <svg class="i" aria-hidden="true"><use href="#brush" /></svg>Apariencia
+          </button>
+          <button class="btn pri" id="import-button" type="button">
+            <svg class="i" aria-hidden="true"><use href="#plus" /></svg>Importar libro
+          </button>
+        </div>
+      </header>
 
-    <p id="engine-notice" class="engine-notice" hidden>
-      En línea: el texto se envía al servicio de Microsoft Edge para sintetizarlo.
-    </p>
-
-    <div class="status-row">
-      <p id="status" class="status" role="status" aria-live="polite">
-        <span id="status-text"></span>
-        <span id="status-detail" class="status-detail" aria-live="off"></span>
+      <p id="engine-notice" class="status engine-notice rise" style="--i: 1" hidden>
+        <span>En línea: el texto se envía al servicio de Microsoft Edge para sintetizarlo.</span>
       </p>
-      <progress
-        id="status-progress"
-        class="status-progress"
-        aria-label="Progreso de la operación"
-        hidden
-      ></progress>
+
+      <div class="status-row rise" style="--i: 1">
+        <p id="status" class="status" role="status" aria-live="polite">
+          <span id="status-text"></span>
+          <span id="status-detail" class="status-detail" aria-live="off"></span>
+        </p>
+        <progress id="status-progress" class="status-progress" aria-label="Progreso de la operación" hidden></progress>
+      </div>
+
+      <main>
+        <aside class="glass lib rise" style="--i: 2" aria-label="Biblioteca">
+          <h2>Biblioteca</h2>
+          <p id="library-empty" class="empty" hidden>
+            Todavía no hay libros. Importa un EPUB o PDF para empezar.
+          </p>
+          <ul id="library-list" class="library-list"></ul>
+        </aside>
+
+        <div class="right">
+          <section id="book-panel" class="glass now rise" style="--i: 3" aria-label="Libro seleccionado" hidden>
+            <div class="stage" id="stage">
+              <div class="shadow"></div>
+              <div class="float">
+                <div class="book" id="book">
+                  <div class="f front"><b id="cvT"></b><span>Sonovia</span></div>
+                  <div class="f back"></div>
+                  <div class="f spine"></div>
+                  <div class="f pages"></div>
+                  <div class="f top"></div>
+                  <div class="f bot"></div>
+                </div>
+              </div>
+            </div>
+            <div class="meta">
+              <h2 id="book-title"></h2>
+              <div class="sub">
+                <span id="book-meta"></span>
+                <button class="btn" id="assemble-button" type="button">Ensamblar audiolibro</button>
+              </div>
+              <ul id="chapter-list" class="chapter-list"></ul>
+            </div>
+          </section>
+
+          <section id="outline-panel" class="glass now rise" style="--i: 3" aria-label="Libro importado" hidden>
+            <div class="meta outline-meta">
+              <h2 id="outline-title"></h2>
+              <div class="sub">
+                <span id="outline-meta"></span>
+                <button class="btn" id="outline-close" type="button">Cerrar</button>
+              </div>
+              <p class="chapter-hint hint">
+                Elige un capítulo para sintetizarlo. Puedes renderizar más tarde los demás.
+              </p>
+              <ul id="outline-list" class="chapter-list"></ul>
+            </div>
+          </section>
+
+          <section id="player" class="glass player rise" style="--i: 4" aria-label="Reproductor" hidden>
+            <button
+              type="button"
+              class="deck"
+              id="deck"
+              aria-haspopup="dialog"
+              aria-label="Ver cómo se genera la voz (simulación)"
+            >
+              <span class="disc"><i></i></span>
+              <span class="deck-tag">Ver la voz</span>
+            </button>
+            <div class="player-info">
+              <div class="pt">
+                <b id="player-title"></b>
+                <span id="player-state">Reproduciendo</span>
+              </div>
+              <input
+                class="seek"
+                id="seek"
+                type="range"
+                min="0"
+                max="0"
+                step="250"
+                value="0"
+                aria-label="Posición de reproducción"
+              />
+              <div class="time">
+                <span id="time-label">0:00 / 0:00</span>
+                <span id="player-resume"></span>
+              </div>
+            </div>
+            <div class="ctl">
+              <button class="btn sk" id="prev" type="button" aria-label="Anterior" disabled>
+                <svg class="i" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+              </button>
+              <button class="btn pri play" id="play-button" type="button" aria-label="Reproducir o pausar">
+                <svg class="i fill p1" aria-hidden="true"><use href="#play" /></svg>
+                <svg class="i fill p2" aria-hidden="true"><use href="#pause" /></svg>
+                <span class="sr-only" id="play-label">Reproducir</span>
+              </button>
+              <button class="btn sk" id="next" type="button" aria-label="Siguiente" disabled>
+                <svg class="i" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+              </button>
+            </div>
+            <div class="onda-box"><div class="onda" id="onda" aria-hidden="true"></div></div>
+            <audio id="audio" preload="metadata"></audio>
+          </section>
+        </div>
+      </main>
+
+      <footer>
+        Sonovia es software libre bajo <b>GPL-3.0-or-later</b>.
+        <button id="licenses-button" class="link-button" type="button">Licencias de terceros</button>
+      </footer>
     </div>
 
-    <main class="layout">
-      <aside class="sidebar" aria-label="Biblioteca">
-        <h2>Biblioteca</h2>
-        <p id="library-empty" class="empty" hidden>
-          Todavía no hay libros. Importa un EPUB o PDF para empezar.
-        </p>
-        <ul id="library-list" class="library-list"></ul>
-      </aside>
-
-      <section id="book-panel" class="book-panel" aria-label="Libro seleccionado" hidden>
-        <div class="book-heading">
-          <div>
-            <h2 id="book-title"></h2>
-            <p id="book-meta" class="meta"></p>
-          </div>
-          <button id="assemble-button" type="button">Ensamblar audiolibro</button>
-        </div>
-        <ul id="chapter-list" class="chapter-list"></ul>
-      </section>
-
-      <section id="outline-panel" class="book-panel" aria-label="Libro importado" hidden>
-        <div class="book-heading">
-          <div>
-            <h2 id="outline-title"></h2>
-            <p id="outline-meta" class="meta"></p>
-          </div>
-          <button id="outline-close" type="button">Cerrar</button>
-        </div>
-        <p class="hint">Elige un capítulo para sintetizarlo. Puedes renderizar más tarde los demás.</p>
-        <ul id="outline-list" class="chapter-list"></ul>
-      </section>
-
-      <section id="player" class="player" aria-label="Reproductor" hidden>
-        <div class="player-heading">
-          <div>
-            <p id="player-state" class="eyebrow">Reproduciendo</p>
-            <h2 id="player-title"></h2>
-          </div>
-          <p id="player-resume" class="meta"></p>
-        </div>
-        <div class="player-controls">
-          <button id="play-button" class="primary" type="button">Reproducir</button>
-          <input
-            id="seek"
-            class="seek"
-            type="range"
-            min="0"
-            max="0"
-            step="250"
-            value="0"
-            aria-label="Posición de reproducción"
-          />
-          <span id="time-label" class="time">0:00 / 0:00</span>
-        </div>
-        <audio id="audio" preload="metadata"></audio>
-      </section>
-    </main>
-
-    <footer class="app-footer">
-      <p>
-        Sonovia es software libre bajo <strong>GPL-3.0-or-later</strong>.
-        <button id="licenses-button" class="link-button" type="button">
-          Licencias de terceros
+    <div class="scrim" id="scrim"></div>
+    <aside class="glass drawer" id="drawer" aria-label="Apariencia" inert>
+      <div style="display: flex; justify-content: space-between; align-items: center">
+        <h2>Apariencia</h2>
+        <button class="btn" id="closeUI" type="button" aria-label="Cerrar" style="padding: 9px">
+          <svg class="i" aria-hidden="true"><use href="#x" /></svg>
         </button>
-      </p>
-    </footer>
+      </div>
+      <div class="row"><span>Tema</span><div class="themes" id="themes"></div></div>
+      <div class="row">
+        <span>Colores propios: crea tu tema</span>
+        <div class="cols">
+          <label>Fondo<input type="color" id="cbg" /></label>
+          <label>Paneles<input type="color" id="cgl" /></label>
+          <label>Texto<input type="color" id="cink" /></label>
+          <label>Acento<input type="color" id="cac" /></label>
+          <label>Acento 2<input type="color" id="cac2" /></label>
+          <label>Aura<input type="color" id="caura" /></label>
+        </div>
+      </div>
+      <div class="row">
+        <span>Efecto de partículas</span>
+        <select id="fxm">
+          <option value="">Del tema</option>
+          <option value="none">Ninguno</option>
+          <option value="ki">Ki / energía</option>
+          <option value="petal">Pétalos</option>
+          <option value="rain">Lluvia neón</option>
+          <option value="fly">Luciérnagas</option>
+          <option value="star">Estrellas</option>
+          <option value="feather">Plumas (Death Note)</option>
+          <option value="spark">Chispas mágicas (Harry Potter)</option>
+          <option value="goldstar">Estrellas doradas (Clubes)</option>
+        </select>
+      </div>
+      <div class="row">
+        <span>Personaje de este tema (tu imagen, PNG/WebP transparente)</span>
+        <div style="display: flex; gap: 8px">
+          <label class="btn" style="flex: 1; justify-content: center">Elegir imagen<input type="file" id="ch" accept="image/*" hidden /></label>
+          <button class="btn" id="chx" type="button">Quitar</button>
+        </div>
+      </div>
+      <div class="row"><span>Tamaño del personaje</span><input type="range" id="chs" min="30" max="100" /></div>
+      <div class="row"><span>Opacidad del personaje</span><input type="range" id="cho" min="20" max="100" /></div>
+      <div class="row">
+        <span>Portada del libro y del disco</span>
+        <div style="display: flex; gap: 8px">
+          <label class="btn" style="flex: 1; justify-content: center">Elegir imagen<input type="file" id="cv" accept="image/*" hidden /></label>
+          <button class="btn" id="cvx" type="button">Quitar</button>
+        </div>
+      </div>
+      <div class="row"><span>Color de acento <em id="hv"></em></span><input class="hue" type="range" id="hue" min="0" max="360" /></div>
+      <div class="row"><span>Desenfoque del cristal</span><input type="range" id="blur" min="0" max="50" /></div>
+      <div class="row"><span>Opacidad del cristal</span><input type="range" id="tint" min="0" max="35" /></div>
+      <div class="row"><span>Redondeo</span><input type="range" id="rad" min="6" max="36" /></div>
+      <div class="row">
+        <span>Fondo propio (wallpaper, anime, etc.)</span>
+        <div style="display: flex; gap: 8px">
+          <label class="btn" style="flex: 1; justify-content: center">Elegir imagen<input type="file" id="wp" accept="image/*" hidden /></label>
+          <button class="btn" id="wpx" type="button">Quitar</button>
+        </div>
+      </div>
+      <div class="row"><span>Oscurecer fondo</span><input type="range" id="dim" min="0" max="85" /></div>
+      <div class="row"><span>Desenfocar fondo</span><input type="range" id="wblur" min="0" max="24" /></div>
+      <label class="sw">Refracción líquida (Chromium)<input type="checkbox" id="refract" /></label>
+      <label class="sw">Partículas del tema<input type="checkbox" id="fxon" /></label>
+      <label class="sw">Libro 3D con el mouse<input type="checkbox" id="tilt" /></label>
+      <button class="btn" id="reset" type="button" style="justify-content: center">Restablecer tema</button>
+    </aside>
+
+    <dialog class="voz" id="voz-sim" aria-labelledby="voz-title">
+      <div class="voz-head">
+        <div>
+          <h2 id="voz-title">Cómo se genera la voz</h2>
+          <span class="voz-badge">Simulación ilustrativa</span>
+        </div>
+        <button type="button" class="voz-x" id="vozClose" aria-label="Cerrar"><svg class="i" aria-hidden="true"><use href="#x" /></svg></button>
+      </div>
+      <label class="voz-field">Frase de ejemplo (puedes cambiarla)<input id="vozText" maxlength="120" autocomplete="off" /></label>
+      <div class="voz-tabs" id="vozTabs" role="tablist" aria-label="Etapas de la síntesis">
+        <button type="button" role="tab" id="tab-texto" data-stage="texto" aria-controls="vozPanel">1. Texto</button>
+        <button type="button" role="tab" id="tab-fonemas" data-stage="fonemas" aria-controls="vozPanel">2. Fonemas</button>
+        <button type="button" role="tab" id="tab-tono" data-stage="tono" aria-controls="vozPanel">3. Entonación</button>
+        <button type="button" role="tab" id="tab-espectro" data-stage="espectro" aria-controls="vozPanel">4. Espectrograma</button>
+        <button type="button" role="tab" id="tab-onda" data-stage="onda" aria-controls="vozPanel">5. Onda</button>
+      </div>
+      <p class="voz-help" id="vozHelp"></p>
+      <div class="voz-view" id="vozPanel" role="tabpanel">
+        <div class="voz-chips" id="vozChips"></div>
+        <canvas id="vozCanvas" role="img"></canvas>
+      </div>
+      <div class="voz-bar">
+        <button type="button" id="vozPlay">Reproducir</button>
+        <input type="range" id="vozSeek" min="0" max="1000" value="0" aria-label="Posición en la simulación" />
+        <span class="voz-time" id="vozTime"></span>
+      </div>
+      <div class="voz-knobs">
+        <label>Velocidad <output id="vozRateOut"></output><input type="range" id="vozRate" min="0.6" max="1.6" step="0.1" value="1" /></label>
+        <label>Tono base <output id="vozPitchOut"></output><input type="range" id="vozPitch" min="90" max="260" step="5" value="170" /></label>
+      </div>
+      <p class="voz-note">Las gráficas se calculan aquí con reglas simples para explicar el proceso. No son la salida del motor de Edge ni del local, y esta ventana no produce audio.</p>
+    </dialog>
 
     <dialog id="download-dialog" class="licenses-dialog download-dialog" aria-labelledby="download-title">
       <h2 id="download-title">Descargar voces sin conexión</h2>
