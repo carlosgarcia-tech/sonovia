@@ -9,6 +9,7 @@ mod config;
 mod documents;
 mod metadata;
 pub mod paths;
+mod pending;
 mod player;
 mod render;
 mod render_document;
@@ -21,6 +22,7 @@ pub use assembly::{
 pub use config::{LanguageChoice, SynthesisConfig};
 pub use documents::{extract_document_chapter, inspect_document};
 pub use metadata::{BoundaryMetadata, SynthesisMetadata, METADATA_SCHEMA_VERSION};
+pub use pending::add_pending_chapters;
 pub use player::{
     book_output_dir, book_view, clear_position, library_view, read_manifest, save_position,
     track_path, BookView, ChapterProfile, ChapterState, ChapterTrack, ChapterView, PlayerError,

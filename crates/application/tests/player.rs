@@ -3,12 +3,13 @@
 use std::path::Path;
 
 use sonovia_application::{
-    assemble_book, book_output_dir, book_view, clear_position, library_view, read_manifest,
-    save_position, track_path, AssemblyJob, ChapterState, PlayerError, DEFAULT_TOLERANCE_MS,
+    add_pending_chapters, assemble_book, book_output_dir, book_view, clear_position, library_view,
+    read_manifest, save_position, track_path, AssemblyJob, ChapterState, PlayerError,
+    DEFAULT_TOLERANCE_MS,
 };
 use sonovia_domain::{
-    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, EngineChoice,
-    PlaybackPosition, PlaybackStore, RenderProfile, VoiceId,
+    AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, ChapterSummary, DocumentFormat,
+    EngineChoice, PlaybackPosition, PlaybackStore, RenderProfile, VoiceId,
 };
 use sonovia_persistence::SqliteStore;
 use sonovia_test_support::{edge_stamp, FakeAudioAssembler};
@@ -286,4 +287,78 @@ fn rewrite_manifest(output: &Path, mutate: impl FnOnce(&mut serde_json::Value)) 
         serde_json::from_slice(&std::fs::read(&path).expect("manifest file")).expect("json");
     mutate(&mut json);
     std::fs::write(&path, serde_json::to_vec(&json).expect("serialize")).expect("write");
+}
+
+fn outline(chapters: usize) -> Vec<ChapterSummary> {
+    (1..=chapters)
+        .map(|index| {
+            ChapterSummary::new(
+                index,
+                format!("epub:ch{index}"),
+                format!("Capítulo {index}"),
+                1,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn keeps_offering_the_chapters_that_were_never_rendered() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    seed(&store);
+    let output = TempDir::new().expect("output");
+    let mut view =
+        book_view(&store, &store, &store, "/tmp/player.epub", output.path()).expect("view");
+
+    add_pending_chapters(&mut view, &outline(3));
+
+    let rows: Vec<_> = view.chapters.iter().map(|c| (c.index, c.state)).collect();
+    assert_eq!(
+        rows,
+        [
+            (1, ChapterState::Ready),
+            (2, ChapterState::Empty),
+            (3, ChapterState::Empty),
+        ]
+    );
+    let pending = &view.chapters[1];
+    assert_eq!(pending.id, "epub:ch2");
+    assert_eq!(pending.title, "Capítulo 2");
+    assert_eq!(pending.level, 1);
+    assert_eq!(pending.fragments_total, 0);
+    assert_eq!(pending.fragments_validated, 0);
+    assert!(pending.profile.is_none());
+    assert!(pending.track.is_none());
+}
+
+#[test]
+fn leaves_the_view_untouched_when_every_chapter_exists() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let (book_id, _) = seed(&store);
+    store
+        .upsert_chapter(book_id, &chapter(2, "Capítulo 2", "Tres."))
+        .expect("chapter");
+    let output = TempDir::new().expect("output");
+    let mut view =
+        book_view(&store, &store, &store, "/tmp/player.epub", output.path()).expect("view");
+    let before = view.clone();
+
+    add_pending_chapters(&mut view, &outline(2));
+
+    assert_eq!(view, before);
+    assert_eq!(view.chapters.len(), 2);
+}
+
+#[test]
+fn does_nothing_with_an_empty_outline() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    seed(&store);
+    let output = TempDir::new().expect("output");
+    let mut view =
+        book_view(&store, &store, &store, "/tmp/player.epub", output.path()).expect("view");
+    let before = view.clone();
+
+    add_pending_chapters(&mut view, &[]);
+
+    assert_eq!(view, before);
 }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use sonovia_application::{
-    assemble_book as run_assembly, book_output_dir, inspect_document,
+    add_pending_chapters, assemble_book as run_assembly, book_output_dir, inspect_document,
     library_view as build_library, render_document_chapter as run_render, save_position,
     AssemblyJob, AssemblyManifest, BookView, DocumentRenderJob, RenderConfig, RenderMode,
     DEFAULT_TOLERANCE_MS,
@@ -288,26 +288,34 @@ pub async fn assemble_book(
     })
 }
 
-/// Returns the current view of one rendered book.
+/// Returns the current view of one rendered book, including the chapters of
+/// the source document that have not been rendered yet.
 ///
 /// # Errors
 ///
 /// Returns [`CommandError`] when the book is absent from the store or a
-/// manifest is malformed.
+/// manifest is malformed. A source document that cannot be read only logs a
+/// warning: the rendered chapters are still returned.
 #[tauri::command]
-pub fn load_book(
+pub async fn load_book(
     app: AppHandle,
     book_path: String,
     state: State<'_, AppState>,
 ) -> Result<BookView, CommandError> {
     let output_dir = book_output_dir(&state.output_root, &book_path);
-    let view = sonovia_application::book_view(
+    let mut view = sonovia_application::book_view(
         state.store.as_ref(),
         state.store.as_ref(),
         state.store.as_ref(),
         &book_path,
         &output_dir,
     )?;
+    // The store only knows rendered chapters; the source file lists them all.
+    // A moved or deleted file must not hide the audio that already exists.
+    match inspect_document(&book_path) {
+        Ok(outline) => add_pending_chapters(&mut view, &outline.chapters),
+        Err(error) => tracing::warn!(%error, "cannot list pending chapters"),
+    }
     allow_tracks(&app, std::slice::from_ref(&view));
     Ok(view)
 }

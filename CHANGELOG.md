@@ -4,6 +4,16 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-14
+
+### Fixed
+
+- El panel de capítulos vuelve a ofrecer todos los capítulos del documento,
+  aunque todavía no se hayan renderizado. La vista del libro se completa con el
+  índice del archivo de origen sin tocar los capítulos ya guardados ni su orden;
+  si el archivo se movió o se borró, se conservan los capítulos con audio y se
+  registra un aviso.
+
 ## [0.11.0] - 2026-12-14
 
 ### Added

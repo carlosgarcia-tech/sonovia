@@ -1,6 +1,6 @@
 # GUI de Sonovia
 
-Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.11.0).
+Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.11.1).
 Describe la ventana, las pantallas, los estados, los flujos completos, los
 errores visibles y los datos que la interfaz guarda.
 
@@ -282,6 +282,11 @@ Se muestra al seleccionar un libro de la biblioteca o al terminar un render.
 
 El botón de ensamblar se deshabilita si no hay libro seleccionado, si hay una
 operación en curso o si el libro no tiene capítulos.
+
+La lista incluye todos los capítulos del documento de origen: los que aún no se
+han renderizado aparecen como filas `empty` (`Sin preparar`) con su índice,
+identificador, título y nivel. Si el archivo de origen se movió o se borró, se
+muestran solo los capítulos guardados y se registra un aviso en el log.
 
 ### 7.2 Fila de capítulo
 
