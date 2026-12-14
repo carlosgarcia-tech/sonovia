@@ -1,0 +1,5 @@
+/* ===== Vista previa de la onda de voz (siempre sobre fondo oscuro para que el brillo se vea) ===== */
+.onda-box{grid-column:1/-1;position:relative;background:#06080f;border:1px solid #ffffff22;border-radius:min(var(--rad),14px);overflow:hidden}
+.onda{height:120px}
+.onda canvas{display:block}
+.onda-tag{position:absolute;top:7px;right:10px;font:600 11px/1 var(--fb);color:#c9d1e0;pointer-events:none}

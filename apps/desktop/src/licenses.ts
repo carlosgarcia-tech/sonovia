@@ -50,6 +50,18 @@ export const LICENSE_NOTICES: readonly LicenseNotice[] = [
       "Fonemizador y datos espeak-ng-data que acompañan a las voces locales.",
   },
   {
+    component: "siriwave",
+    license: "MIT",
+    detail:
+      "Onda de audio de la interfaz, versión 2.4.0, de Flavio De Stefano (kopiro/siriwave).",
+  },
+  {
+    component: "Tipografías (@fontsource)",
+    license: "OFL-1.1 / Apache-2.0",
+    detail:
+      "Bricolage Grotesque, Cinzel, Figtree, JetBrains Mono, Rajdhani y UnifrakturCook (OFL-1.1); Roboto Slab (Apache-2.0). Van empaquetadas, sin conexión.",
+  },
+  {
     component: "LAME (mp3lame-encoder)",
     license: "LGPL-3.0",
     detail: "Codificador MP3 de los fragmentos generados sin conexión.",

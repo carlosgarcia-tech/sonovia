@@ -5,8 +5,8 @@ Sonovia se distribuye bajo **GNU General Public License v3.0 o posterior**
 
 Este archivo reúne los componentes de terceros, sus licencias y las
 atribuciones que deben acompañar a la aplicación y a los binarios. Los textos
-de Apache-2.0, LGPL-3.0, LGPL-2.0 y CC BY 4.0 están en [`licenses/`](licenses/); la
-GPL-3.0 está en [`LICENSE`](LICENSE).
+de Apache-2.0, LGPL-3.0, LGPL-2.0, CC BY 4.0 y MIT (`siriwave`) están en
+[`licenses/`](licenses/); la GPL-3.0 está en [`LICENSE`](LICENSE).
 
 ## Motor sin conexión
 
@@ -762,11 +762,18 @@ espeak-ng es LAME (LGPL-2.0/3.0), ya descrita.
 ## Dependencias del frontend
 
 <details>
-<summary>Tabla completa (42 componentes)</summary>
+<summary>Tabla completa (50 componentes)</summary>
 
 | Componente | Versión | Licencia |
 | --- | --- | --- |
 | `@esbuild/linux-x64` | 0.28.2 | MIT |
+| `@fontsource/bricolage-grotesque` | 5.3.2 | OFL-1.1 |
+| `@fontsource/cinzel` | 5.3.1 | OFL-1.1 |
+| `@fontsource/figtree` | 5.3.1 | OFL-1.1 |
+| `@fontsource/jetbrains-mono` | 5.3.1 | OFL-1.1 |
+| `@fontsource/rajdhani` | 5.3.1 | OFL-1.1 |
+| `@fontsource/roboto-slab` | 5.3.1 | Apache-2.0 |
+| `@fontsource/unifrakturcook` | 5.3.1 | OFL-1.1 |
 | `@jridgewell/resolve-uri` | 3.1.3 | MIT |
 | `@jridgewell/sourcemap-codec` | 1.6.0 | MIT |
 | `@jridgewell/trace-mapping` | 0.3.31 | MIT |
@@ -798,6 +805,7 @@ espeak-ng es LAME (LGPL-2.0/3.0), ya descrita.
 | `playwright-core` | 1.66.0 | Apache-2.0 |
 | `postcss` | 8.5.35 | MIT |
 | `rollup` | 4.70.2 | MIT |
+| `siriwave` | 2.4.0 | MIT |
 | `source-map-js` | 1.3.0 | BSD-3-Clause |
 | `std-env` | 4.3.0 | MIT |
 | `tinybench` | 6.2.5 | MIT |
@@ -810,6 +818,18 @@ espeak-ng es LAME (LGPL-2.0/3.0), ya descrita.
 | `why-is-node-running` | 3.2.1 | MIT |
 
 </details>
+
+### Interfaz y tipografías empaquetadas
+
+La onda del reproductor usa `siriwave` 2.4.0 (MIT,
+<https://github.com/kopiro/siriwave>); su texto completo y el aviso de copyright
+de Flavio Maria De Stefano están en
+[`licenses/MIT-siriwave.txt`](licenses/MIT-siriwave.txt). Las tipografías se empaquetan con
+`@fontsource` para que la app funcione sin conexión y sin depender de Google
+Fonts: Bricolage Grotesque, Cinzel, Figtree, JetBrains Mono, Rajdhani y
+UnifrakturCook bajo SIL Open Font License 1.1; Roboto Slab bajo Apache-2.0. El
+texto de la OFL-1.1 acompaña a cada paquete en `node_modules/@fontsource/*` y
+el aviso MIT de `siriwave` en su paquete de npm.
 
 Tauri se distribuye bajo MIT o Apache-2.0. En Windows, la app usa el runtime
 WebView2 que proporciona el sistema, sujeto a los términos de Microsoft.

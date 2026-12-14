@@ -4,6 +4,42 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-14
+
+### Added
+
+- Nueva interfaz basada en el diseño de referencia: cabecera con selector de
+  voz, biblioteca de cristal, libro en 3D con portada, panel de capítulos,
+  reproductor con disco y una onda que sigue el volumen real del audio.
+- Panel **Apariencia** con los 28 temas del diseño, colores propios, efecto de
+  partículas, personaje, portada y fondo personalizados, desenfoque, opacidad,
+  redondeo, refracción líquida, inclinación del libro y restablecimiento. Las
+  preferencias se guardan en `localStorage` (`sonovia-ui`) y sobreviven a la
+  recarga.
+- Botones **Anterior** y **Siguiente** en el reproductor: Anterior reinicia el
+  capítulo si han pasado más de cinco segundos o salta al capítulo anterior con
+  audio; Siguiente salta al próximo capítulo con audio. Ambos se deshabilitan
+  cuando no hay destino.
+- Ventana **Cómo se genera la voz**, abierta desde el disco del reproductor:
+  muestra el texto, los fonemas, la entonación, el espectrograma y la onda de
+  una frase de ejemplo construida con el título real del capítulo. Es una
+  simulación ilustrativa y no produce audio.
+- Tipografías empaquetadas con `@fontsource` para funcionar sin conexión y sin
+  Google Fonts: Bricolage Grotesque, Figtree, JetBrains Mono, Cinzel, Rajdhani,
+  Roboto Slab y UnifrakturCook.
+- `siriwave` 2.4.0 (MIT) para la onda del reproductor.
+
+### Changed
+
+- El control de reproducción usa iconos y conserva su etiqueta accesible.
+- `renderTime` actualiza la variable `--p` del control de posición, como el
+  diseño de referencia.
+- El estado `playing` se refleja con `data-playing` en `<html>` y `<body>` para
+  activar las animaciones del disco y del libro.
+- Las pruebas de Playwright cubren el tema persistido, el panel Apariencia, la
+  ventana de voz, la onda al reproducir, el movimiento reducido y la ventana de
+  720 × 520 px.
+
 ## [0.10.0] - 2026-12-13
 
 ### Changed

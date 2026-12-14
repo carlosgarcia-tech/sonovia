@@ -1,0 +1,48 @@
+/* ===== Ventana "Cómo se genera la voz" (simulación) ===== */
+.deck{border:0;padding:0;background:none;font:inherit;color:inherit;cursor:pointer;position:relative;width:100%;border-radius:calc(var(--rad)*.6);transition:transform .16s var(--ease-out)}
+.deck:active{transform:scale(.97)}
+.disc,.disc i{display:block}
+.deck-tag{position:absolute;left:50%;bottom:0;translate:-50% 0;white-space:nowrap;font:600 11px/1 var(--fb);padding:5px 9px;border-radius:var(--br);background:var(--bg);color:var(--ink);border:1px solid color-mix(in oklab,var(--ink) 30%,transparent)}
+.voz{--line:color-mix(in oklab,var(--ink) 22%,transparent);--soft:color-mix(in oklab,var(--ink) 8%,transparent);
+  width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);margin:auto;padding:22px;overflow:auto;overscroll-behavior:contain;
+  color:var(--ink);background:linear-gradient(var(--gl),var(--gl)),var(--bg);border:max(var(--bw),1px) solid var(--bc);border-radius:var(--rad);box-shadow:0 24px 60px -16px #000b;
+  opacity:0;transform:scale(.96);transform-origin:var(--from,50% 100%);
+  transition:opacity .15s var(--ease-out),transform .15s var(--ease-out),overlay .15s allow-discrete,display .15s allow-discrete}
+.voz[open]{opacity:1;transform:none;transition-duration:.22s}
+@starting-style{.voz[open]{opacity:0;transform:scale(.96)}}
+.voz::backdrop{background:oklch(0 0 0 / .55)}
+.voz-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.voz h2{font:800 22px/1.15 var(--fd)}
+.voz-badge{display:inline-block;margin-top:8px;padding:4px 10px;border:1px dashed var(--ink);border-radius:var(--br);font-size:12px;font-weight:700}
+.voz button{font:inherit;color:var(--ink);cursor:pointer;background:var(--soft);border:1px solid var(--line);border-radius:min(var(--br),12px);min-height:40px;transition:transform .16s var(--ease-out),background-color .15s}
+.voz button:active{transform:scale(.97)}
+@media (hover:hover) and (pointer:fine){.voz button:not([aria-selected=true],[aria-current=true]):hover{background:color-mix(in oklab,var(--ink) 16%,transparent)}.deck:hover .deck-tag{border-color:var(--ac)}}
+.voz button[aria-selected=true],.voz button[aria-current=true]{background:var(--ac);border-color:var(--ac);color:var(--on)}
+.voz-x{min-width:40px;display:grid;place-items:center}
+.voz-field{display:grid;gap:6px;margin-top:16px;font-size:13px;font-weight:600}
+.voz-field input{font:500 15px var(--fb);color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:min(var(--br),12px);padding:11px 14px;min-width:0;width:100%}
+.voz-tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:14px}
+.voz-tabs button{font-size:13px;font-weight:600;padding:6px 4px;overflow-wrap:anywhere}
+.voz-help{margin:12px 0 8px;font-size:13.5px;max-width:70ch;min-height:2.9em;text-wrap:pretty}
+.voz-view{height:230px;border:1px solid var(--line);border-radius:min(var(--rad),14px);background:var(--soft);overflow:auto;position:relative}
+.voz-chips{display:flex;flex-wrap:wrap;gap:6px;padding:12px;align-content:flex-start}
+.voz-chips button{min-width:40px;padding:4px 10px}
+.voz-word{display:grid;gap:2px;text-align:left}
+.voz-word small{opacity:.75;font-size:11px}
+.voz-view canvas{display:block;width:100%;height:100%;touch-action:pan-y;cursor:crosshair}
+.voz-view [hidden]{display:none}
+.voz-bar{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;margin-top:12px}
+.voz-bar button{min-width:112px;font-weight:700}
+.voz input[type=range]{width:100%;accent-color:var(--ac)}
+.voz-time{font-size:12.5px;font-variant-numeric:tabular-nums;min-width:12ch;text-align:right}
+.voz-knobs{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px;font-size:13px}
+.voz-note{margin-top:14px;font-size:12.5px;color:var(--mut);text-wrap:pretty}
+@media (max-width:560px){
+  .voz{padding:16px}
+  .voz-tabs{display:flex;flex-wrap:wrap}
+  .voz-tabs button{flex:1 0 auto;white-space:nowrap}
+  .voz-tabs button{font-size:12px;padding-inline:10px}
+  .voz-bar{grid-template-columns:1fr auto}.voz-bar button{grid-column:1/-1}
+  .voz-knobs{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){.voz,.voz[open]{transform:none;transition-property:opacity,overlay,display}.deck:active,.voz button:active{transform:none}}

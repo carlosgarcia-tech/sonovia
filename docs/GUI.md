@@ -1,6 +1,6 @@
 # GUI de Sonovia
 
-Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.10.0).
+Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.11.0).
 Describe la ventana, las pantallas, los estados, los flujos completos, los
 errores visibles y los datos que la interfaz guarda.
 
@@ -362,9 +362,14 @@ de libro o el capítulo termine.
   - `Reanudar en m:ss` si se abrió con una marca,
   - `Guardado en m:ss` después de guardar,
   - vuelve a `Sin marca guardada` al terminar el capítulo.
-- Botón `Reproducir` / `Pausar` / `Reanudar` / `Cargando…`.
+- Botones `Anterior`, `Reproducir` / `Pausar` / `Reanudar` / `Cargando…` y
+  `Siguiente`. El botón central es un icono con etiqueta accesible.
+- Disco del tema con la portada del libro. Al pulsarlo se abre la ventana
+  «Cómo se genera la voz».
 - Control de posición `input[type=range]`, mínimo 0, paso 250 ms.
 - Tiempo `m:ss / m:ss · quedan m:ss` o con horas cuando corresponde.
+- Onda de audio bajo los controles: una caja oscura fija de 120 px que sigue el
+  volumen real del capítulo. Con `prefers-reduced-motion: reduce` no se dibuja.
 - Elemento `<audio preload="metadata">` oculto.
 
 No hay control de volumen, silencio, velocidad, temporizador ni ecualizador.
@@ -443,6 +448,39 @@ capítulo.
 - Cambiar de libro en la biblioteca no detiene el audio; el reproductor sigue
   con el capítulo anterior.
 - Importar, renderizar o ensamblar tampoco detiene la reproducción.
+
+### 8.8 Anterior y siguiente
+
+- **Anterior** reinicia el capítulo actual si la posición supera los cinco
+  segundos. Si está dentro de los primeros cinco segundos, salta al capítulo
+  anterior que ya tenga audio.
+- **Siguiente** salta al próximo capítulo que ya tenga audio, saltándose los
+  capítulos sin ensamblar.
+- Los capítulos sin pista no son destinos válidos.
+- Los botones se deshabilitan cuando no hay destino, incluido el primer capítulo
+  dentro de los cinco segundos y el último capítulo.
+- Durante `Cargando audio…` ambos botones quedan deshabilitados.
+
+### 8.9 Onda de audio
+
+La onda se dibuja con `siriwave` 2.4.0 sobre el volumen medido del elemento
+`<audio>` mediante Web Audio. Solo aparece cuando el reproductor está visible y
+la reproducción está activa; al pausar se apaga suavemente. Si el navegador no
+permite el contexto de audio, el reproductor sigue funcionando sin onda. La caja
+mide 120 px y usa siempre fondo oscuro para que el brillo se vea.
+
+### 8.10 Ventana «Cómo se genera la voz»
+
+Se abre con el disco del reproductor y es una **simulación ilustrativa**: no
+reproduce audio ni describe la salida real de Edge o del motor local.
+
+- La frase inicial es `Capítulo {índice}: {título}.` del capítulo activo o, si
+  no hay reproducción, del primer capítulo del libro seleccionado.
+- Pestañas: Texto, Fonemas, Entonación, Espectrograma y Onda.
+- Controles de velocidad (0,6×–1,6×), tono base (90–260 Hz), reproducción de la
+  animación, posición y arrastre sobre la gráfica.
+- El botón `Cerrar` y `Escape` cierran la ventana; al cerrarla se detiene la
+  animación.
 
 ## 9. Flujos completos
 
@@ -696,6 +734,13 @@ durante el render.
   - rehacer un capítulo con la voz actual,
   - cancelar el diálogo sin modificar el capítulo,
   - ofrecer la descarga al terminar un capítulo local sin modelos.
+- **Playwright** (`apps/desktop/e2e/design.spec.ts`) cubre además:
+  - elegir un tema y conservarlo tras recargar,
+  - el panel Apariencia cerrado con `inert` y su apertura y cierre,
+  - abrir la ventana de voz con el título real del capítulo,
+  - la onda al reproducir y su desaparición al pausar,
+  - no dibujar la onda con movimiento reducido,
+  - no desbordar horizontalmente en una ventana de 720 × 520 px.
 - El backend en memoria (`src/dev-mock.ts`) simula uno o dos EPUB, un audio WAV
   de silencio de 12 s, demoras por fragmento, fallos de cada comando, progreso
   parcial y cancelación del selector, voces descargadas o ausentes
@@ -722,8 +767,56 @@ durante el render.
 | `apps/desktop/src/api.ts` | Cliente IPC y selector de archivos. |
 | `apps/desktop/src/types.ts` | Contrato de datos entre frontend y backend. |
 | `apps/desktop/src/dev-mock.ts` | Backend en memoria para desarrollo y E2E. |
-| `apps/desktop/src/styles.css` | Tema, estados visuales y adaptación a móvil. |
+| `apps/desktop/src/themes.ts` | Catálogo de los 28 temas y sus grupos. |
+| `apps/desktop/src/appearance.ts` | Panel Apariencia, temas y `localStorage`. |
+| `apps/desktop/src/particles.ts` | Partículas del tema sobre `<canvas>`. |
+| `apps/desktop/src/book-cover.ts` | Matiz estable del libro 3D según su ruta. |
+| `apps/desktop/src/effects.ts` | Brillo especular, inclinación 3D y paralaje. |
+| `apps/desktop/src/playback-nav.ts` | Reglas de Anterior y Siguiente. |
+| `apps/desktop/src/wave.ts` | Onda `siriwave` conectada al audio real. |
+| `apps/desktop/src/level.ts` | Volumen 0..1 a partir del dominio del tiempo. |
+| `apps/desktop/src/voice-sim/engine.ts` | Simulación fonética y curvas de voz. |
+| `apps/desktop/src/voice-sim/view.ts` | Ventana «Cómo se genera la voz». |
+| `apps/desktop/src/styles/` | `base`, `themes`, `voice`, `wave` y `app` en orden. |
 | `apps/desktop/src-tauri/src/commands.rs` | Comandos IPC y validación de rutas. |
 | `apps/desktop/src-tauri/src/error.rs` | Códigos y mensajes que cruzan el IPC. |
 | `apps/desktop/src-tauri/src/state.rs` | Base, sintetizador, descargas y raíz de audio. |
 | `apps/desktop/src-tauri/tauri.conf.json` | Ventana, CSP, protocolo asset y bundles. |
+
+## 16. Apariencia, temas y preferencias
+
+El botón **Apariencia** abre un panel lateral con `inert` y `visibility: hidden`
+mientras está cerrado, de modo que no recibe foco ni lectores de pantalla. Se
+cierra con su botón, con el fondo oscurecido o con `Escape`.
+
+Contiene:
+
+- **Tema**: 28 diseños agrupados (Clásicos, Manga y anime, Series, Deportes,
+  Editores y Personalizado). El tema `custom` parte de los colores actuales.
+- **Colores propios**: fondo, paneles, texto, acento, acento 2 y aura. Elegir un
+  color cambia a `custom`.
+- **Efecto de partículas**: del tema, ninguno, ki, pétalos, lluvia neón,
+  luciérnagas, estrellas, plumas, chispas mágicas o estrellas doradas.
+- **Personaje del tema** y **portada del libro y del disco**: imágenes propias.
+  Se leen con `FileReader.readAsDataURL`, se reducen en un `canvas` y nunca usan
+  `blob:`. La portada se guarda por ruta de libro.
+- **Tamaño y opacidad del personaje**, **color de acento**, **desenfoque**,
+  **opacidad del cristal**, **redondeo**, **fondo propio**, **oscurecer** y
+  **desenfocar el fondo**.
+- Interruptores de **refracción líquida**, **partículas del tema** y **libro 3D
+  con el mouse**. La refracción solo se activa por defecto en Chromium.
+- **Restablecer tema**, que vuelve a los valores iniciales.
+
+El libro 3D muestra el título real y un matiz estable derivado de la ruta del
+libro, no del orden en la biblioteca. Con el interruptor activo, el puntero
+inclina el libro y el reproductor y desplaza el personaje con un suavizado;
+también dibuja el brillo especular de los paneles de cristal. Con movimiento
+reducido, los efectos y las animaciones no se inician.
+
+Las preferencias se guardan en `localStorage` bajo la clave `sonovia-ui`. Un
+valor corrupto, un tema desconocido, números fuera de rango o imágenes que no
+sean `data:image/` se descartan o se acotan al leerlas, así que la interfaz
+siempre arranca. Los fallos de almacenamiento (modo privado, cuota) se ignoran.
+
+La sección «Datos que guarda la GUI» describe los datos del backend;
+`sonovia-ui` vive en el almacenamiento del WebView y no en `sonovia.db`.
