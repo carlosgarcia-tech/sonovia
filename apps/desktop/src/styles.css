@@ -408,6 +408,19 @@ audio {
   width: min(32rem, calc(100vw - 2rem));
 }
 
+.completion-dialog {
+  width: min(38rem, calc(100vw - 2rem));
+}
+
+.completion-option {
+  margin-top: 1rem;
+}
+
+.completion-option h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
 .download-dialog progress {
   width: 100%;
   margin: 0.75rem 0 0.5rem;

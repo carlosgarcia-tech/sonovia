@@ -18,6 +18,8 @@
 // - `models=missing` starts without the offline voices, so choosing them opens
 //   the download dialog.
 // - `fail=download` makes the model download fail once.
+// - `profile=edge|local` starts chapter 1 from that engine and leaves one
+//   fragment pending, so rendering it with another voice asks how to finish.
 
 import type {
   AssemblySummary,
@@ -97,6 +99,15 @@ export function createMockBackend(params: URLSearchParams): Backend {
       assembled.add(key);
       profiles.set(key, profileFor(engine));
     }
+  }
+
+  const seededProfile = params.get("profile");
+  const [firstBook] = books;
+  if (firstBook && (seededProfile === "edge" || seededProfile === "local")) {
+    const key = chapterKey(firstBook.path, 1);
+    totals.set(key, chapterFragments);
+    validated.set(key, Math.max(0, chapterFragments - 1));
+    profiles.set(key, profileFor(seededProfile));
   }
 
   function chapterState(bookPath: string, index: number): ChapterState {
@@ -183,17 +194,31 @@ export function createMockBackend(params: URLSearchParams): Backend {
       return info;
     },
 
-    async renderChapter(bookPath, chapter) {
+    async renderChapter(bookPath, chapter, mode = "current") {
       if (fail === "render") {
         throw { code: "E_TTS_NETWORK", message: "El servicio de voz no responde" };
-      }
-      if (engine === "local" && !modelsInstalled) {
-        throw { code: "E_LOCAL_MODEL", message: "Faltan los modelos sin conexión" };
       }
       if (rendering.size > 0) {
         throw { code: "E_TEST_DUPLICATE", message: "Ya hay un render en curso" };
       }
       const key = chapterKey(bookPath, chapter);
+      const stored = profiles.get(key) ?? null;
+      if (mode === "current" && stored && stored.engine !== engine) {
+        throw {
+          code: "E_RENDER_PROFILE",
+          message: `El capítulo pertenece a ${stored.engine}`,
+        };
+      }
+      const targetEngine = mode === "finish" ? (stored?.engine ?? engine) : engine;
+      if (targetEngine === "local" && !modelsInstalled) {
+        throw { code: "E_LOCAL_MODEL", message: "Faltan los modelos sin conexión" };
+      }
+      if (mode === "restart") {
+        totals.delete(key);
+        validated.delete(key);
+        profiles.delete(key);
+        positions.delete(key);
+      }
       rendering.add(key);
       try {
         const existingTotal = totals.get(key) ?? 0;
@@ -206,7 +231,7 @@ export function createMockBackend(params: URLSearchParams): Backend {
           await sleep(delayMs);
           validated.set(key, done);
         }
-        profiles.set(key, profileFor(engine));
+        profiles.set(key, stored && mode === "finish" ? stored : profileFor(engine));
         const failed = total - target;
         const summary: RenderSummary = {
           fragments: total,

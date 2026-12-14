@@ -9,10 +9,11 @@ use serde::Serialize;
 use sonovia_application::{
     assemble_book as run_assembly, book_output_dir, inspect_document,
     library_view as build_library, render_document_chapter as run_render, save_position,
-    AssemblyJob, AssemblyManifest, BookView, DocumentRenderJob, RenderConfig, DEFAULT_TOLERANCE_MS,
+    AssemblyJob, AssemblyManifest, BookView, DocumentRenderJob, RenderConfig, RenderMode,
+    DEFAULT_TOLERANCE_MS,
 };
 use sonovia_audio::Mp3Assembler;
-use sonovia_domain::EngineChoice;
+use sonovia_domain::{EngineChoice, LibraryStore, RenderProfile};
 use sonovia_models::{ModelProgress, ModelStatus};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -118,19 +119,42 @@ pub fn inspect_book(path: String) -> Result<DocumentInfo, CommandError> {
 
 /// Renders one chapter of a document into persisted fragments.
 ///
+/// `mode` decides what to do when the chapter already holds audio from another
+/// voice: `current` (the default) fails with `E_RENDER_PROFILE`, `finish` uses
+/// the engine and voices the chapter started with, and `restart` deletes this
+/// chapter's audio and renders it again with the current voice.
+///
 /// # Errors
 ///
-/// Returns [`CommandError`] when the document cannot be read, the engine fails
-/// or the store rejects the write.
+/// Returns [`CommandError`] when the mode is unknown, the document cannot be
+/// read, the engine fails or the store rejects the write. Finishing a local
+/// chapter without its models returns `E_LOCAL_MODEL`.
 #[tauri::command]
 pub async fn render_chapter(
     book_path: String,
     chapter: usize,
+    mode: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<RenderSummary, CommandError> {
+    let mode = match mode.as_deref() {
+        None => RenderMode::Current,
+        Some(value) => RenderMode::parse(value).ok_or_else(|| {
+            CommandError::new(
+                "E_CONFIG",
+                format!("unknown render mode {value:?}; expected `current`, `finish` or `restart`"),
+            )
+        })?,
+    };
+    let _reservation = state.begin_render()?;
     let path = canonical_file(&book_path)?;
     let store = state.audiobook_store();
-    let synthesizer = state.synthesizer()?;
+    let synthesizer = match mode {
+        RenderMode::Finish => match stored_profile(&state, &path, chapter)? {
+            Some(profile) => state.synthesizer_for(profile.engine)?,
+            None => state.synthesizer()?,
+        },
+        RenderMode::Current | RenderMode::Restart => state.synthesizer()?,
+    };
     let config = RenderConfig::default();
     let outcome = run_render(DocumentRenderJob {
         store,
@@ -138,6 +162,7 @@ pub async fn render_chapter(
         path: &path,
         chapter,
         config: &config,
+        mode,
     })
     .await
     .map_err(CommandError::from)?;
@@ -358,6 +383,25 @@ fn canonical_file(path: &str) -> Result<PathBuf, CommandError> {
         ));
     }
     Ok(canonical)
+}
+
+/// Profile a chapter is already bound to, when the book is in the store.
+///
+/// A book that was never rendered has no chapter to finish, so `None` lets the
+/// caller fall back to the current engine instead of inventing a profile.
+fn stored_profile(
+    state: &AppState,
+    path: &Path,
+    chapter_index: usize,
+) -> Result<Option<RenderProfile>, CommandError> {
+    let path = path.to_string_lossy();
+    let Some(book_id) = state.store.book_id(path.as_ref())? else {
+        return Ok(None);
+    };
+    let Some(chapter) = state.store.chapter(book_id, chapter_index)? else {
+        return Ok(None);
+    };
+    Ok(state.store.chapter_profile(chapter.id)?)
 }
 
 #[cfg(test)]

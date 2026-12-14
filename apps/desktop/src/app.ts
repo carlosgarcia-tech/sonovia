@@ -8,6 +8,12 @@ import {
   type ChapterProgressView,
   type PlaybackState,
 } from "./chapter-presentation";
+import {
+  completionIntro,
+  completionWarning,
+  isProfileMismatch,
+  type CompletionChoice,
+} from "./chapter-completion";
 import { ENGINE_OPTIONS, engineLabel, voiceSummary } from "./engine";
 import { renderLicenseNotices } from "./licenses";
 import {
@@ -40,10 +46,12 @@ import {
 import type {
   Backend,
   BookView,
+  ChapterProfile,
   ChapterView,
   DocumentInfo,
   EngineChoice,
   ModelStatus,
+  RenderMode,
   RenderSummary,
 } from "./types";
 
@@ -87,6 +95,13 @@ interface Elements {
   downloadError: HTMLParagraphElement;
   downloadCancel: HTMLButtonElement;
   downloadStart: HTMLButtonElement;
+  completionDialog: HTMLDialogElement;
+  completionIntro: HTMLParagraphElement;
+  completionFinishWarning: HTMLParagraphElement;
+  completionRestartWarning: HTMLParagraphElement;
+  completionCancel: HTMLButtonElement;
+  completionRestart: HTMLButtonElement;
+  completionFinish: HTMLButtonElement;
 }
 
 interface ActiveTrack {
@@ -134,6 +149,13 @@ export function collectElements(): Elements {
     downloadError: element("download-error", HTMLParagraphElement),
     downloadCancel: element("download-cancel", HTMLButtonElement),
     downloadStart: element("download-start", HTMLButtonElement),
+    completionDialog: element("completion-dialog", HTMLDialogElement),
+    completionIntro: element("completion-intro", HTMLParagraphElement),
+    completionFinishWarning: element("completion-finish-warning", HTMLParagraphElement),
+    completionRestartWarning: element("completion-restart-warning", HTMLParagraphElement),
+    completionCancel: element("completion-cancel", HTMLButtonElement),
+    completionRestart: element("completion-restart", HTMLButtonElement),
+    completionFinish: element("completion-finish", HTMLButtonElement),
   };
 }
 
@@ -156,6 +178,7 @@ export class App {
   private saveChain: Promise<void> = Promise.resolve();
   private suppressPauseSave = false;
   private playToken = 0;
+  private completionResolve: ((choice: CompletionChoice | null) => void) | null = null;
 
   constructor(backend: Backend, elements: Elements) {
     this.backend = backend;
@@ -178,6 +201,19 @@ export class App {
       this.elements.licensesDialog.showModal();
     });
     this.elements.assembleButton.addEventListener("click", () => void this.assemble());
+    this.elements.completionFinish.addEventListener("click", () =>
+      this.settleCompletion("finish"),
+    );
+    this.elements.completionRestart.addEventListener("click", () =>
+      this.settleCompletion("restart"),
+    );
+    this.elements.completionCancel.addEventListener("click", () =>
+      this.settleCompletion(null),
+    );
+    this.elements.completionDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      this.settleCompletion(null);
+    });
     this.elements.playButton.addEventListener("click", () => this.togglePlay());
     this.elements.seek.addEventListener("input", () => {
       const audio = this.elements.audio;
@@ -497,17 +533,10 @@ export class App {
     this.showProgressStatus("Preparando fragmentos…", "", null);
     this.startProgressPolling(bookPath, chapter);
     try {
-      let summary: RenderSummary;
-      try {
-        summary = await this.backend.renderChapter(bookPath, chapter);
-      } catch (error) {
-        // The stored voice is local but its models were removed or never
-        // downloaded: offer the download and retry the same chapter once.
-        if (!isMissingModelsError(error) || !(await this.offerModels())) {
-          throw error;
-        }
-        this.showProgressStatus("Preparando fragmentos…", "", null);
-        summary = await this.backend.renderChapter(bookPath, chapter);
+      const summary = await this.renderChapterWithChoice(bookPath, chapter);
+      if (!summary) {
+        this.showStatus("No se cambió nada: el capítulo sigue como estaba.");
+        return;
       }
       this.outline = null;
       this.elements.outlinePanel.hidden = true;
@@ -526,6 +555,101 @@ export class App {
     } finally {
       this.finishOperation();
     }
+  }
+
+  /**
+   * Renders a chapter, asking what to do when it belongs to another voice.
+   *
+   * Returns `null` when the user cancelled the dialog; the chapter is left
+   * untouched in that case.
+   */
+  private async renderChapterWithChoice(
+    bookPath: string,
+    chapter: number,
+  ): Promise<RenderSummary | null> {
+    try {
+      return await this.renderChapterMode(bookPath, chapter, "current");
+    } catch (error) {
+      if (!isProfileMismatch(error)) {
+        throw error;
+      }
+      const started = this.selected?.chapters.find(
+        (item) => item.index === chapter,
+      );
+      const choice = await this.askCompletion(
+        started?.title ?? `Capítulo ${chapter}`,
+        started?.profile ?? null,
+      );
+      if (!choice) {
+        return null;
+      }
+      this.showProgressStatus("Preparando fragmentos…", "", null);
+      return this.renderChapterMode(bookPath, chapter, choice);
+    }
+  }
+
+  /**
+   * Renders a chapter, offering the offline voices once when they are missing.
+   *
+   * The retry uses the same mode: finishing a chapter started offline also
+   * needs the models, and the shell must not fall back to Edge.
+   */
+  private async renderChapterMode(
+    bookPath: string,
+    chapter: number,
+    mode: RenderMode,
+  ): Promise<RenderSummary> {
+    try {
+      return await this.backend.renderChapter(bookPath, chapter, mode);
+    } catch (error) {
+      if (!isMissingModelsError(error) || !(await this.offerModels())) {
+        throw error;
+      }
+      this.showProgressStatus("Preparando fragmentos…", "", null);
+      return this.backend.renderChapter(bookPath, chapter, mode);
+    }
+  }
+
+  /**
+   * Asks how to continue a chapter that belongs to another voice.
+   *
+   * Resolves `null` when the dialog is dismissed, and nothing is rendered in
+   * that case. The warnings come from `chapter-completion.ts`, so the dialog
+   * and the documentation describe the same consequences.
+   */
+  private askCompletion(
+    title: string,
+    profile: ChapterProfile | null,
+  ): Promise<CompletionChoice | null> {
+    this.elements.completionIntro.textContent = completionIntro(
+      title,
+      profile,
+      this.engine,
+    );
+    this.elements.completionFinishWarning.textContent = completionWarning(
+      "finish",
+      profile,
+    );
+    this.elements.completionRestartWarning.textContent = completionWarning(
+      "restart",
+      profile,
+    );
+    return new Promise((resolve) => {
+      this.completionResolve = resolve;
+      this.elements.completionDialog.showModal();
+      this.elements.completionFinish.focus();
+    });
+  }
+
+  /** Closes the completion dialog and reports the chosen mode. */
+  private settleCompletion(choice: CompletionChoice | null): void {
+    const resolve = this.completionResolve;
+    if (!resolve) {
+      return;
+    }
+    this.completionResolve = null;
+    this.elements.completionDialog.close();
+    resolve(choice);
   }
 
   private async assemble(): Promise<void> {

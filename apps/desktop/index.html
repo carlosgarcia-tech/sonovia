@@ -117,6 +117,24 @@
       </form>
     </dialog>
 
+    <dialog id="completion-dialog" class="licenses-dialog completion-dialog" aria-labelledby="completion-title">
+      <h2 id="completion-title">Capítulo sin terminar</h2>
+      <p id="completion-intro" class="hint"></p>
+      <div class="completion-option">
+        <h3>Terminar con la voz anterior</h3>
+        <p id="completion-finish-warning" class="meta"></p>
+      </div>
+      <div class="completion-option">
+        <h3>Rehacer completo</h3>
+        <p id="completion-restart-warning" class="meta"></p>
+      </div>
+      <form method="dialog" class="download-actions">
+        <button id="completion-cancel" type="button">Cancelar</button>
+        <button id="completion-restart" type="button">Rehacer completo</button>
+        <button id="completion-finish" class="primary" type="button" autofocus>Terminar con la voz anterior</button>
+      </form>
+    </dialog>
+
     <dialog id="licenses-dialog" class="licenses-dialog" aria-labelledby="licenses-title">
       <div class="licenses-heading">
         <h2 id="licenses-title">Licencias de terceros</h2>

@@ -289,3 +289,83 @@ test("shows the third-party licenses from the footer", async ({ page }) => {
   await page.getByRole("button", { name: "Cerrar" }).click();
   await expect(dialog).toBeHidden();
 });
+
+test("finishing a chapter keeps the audio of the previous voice", async ({ page }) => {
+  await page.goto("/?mock=1&profile=local&engine=edge&delay=10");
+  const row = page.locator("#chapter-list li").first();
+  await expect(row).toContainText("Sin conexión (CPU)");
+  await expect(row).toContainText("Incompleto · 1/2");
+  await row.getByRole("button", { name: "Reintentar" }).click();
+
+  const dialog = page.locator("#completion-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#completion-intro")).toContainText("Sin conexión (CPU)");
+  await expect(page.locator("#completion-intro")).toContainText("En línea (Edge)");
+  await expect(page.locator("#completion-finish-warning")).toContainText(
+    "El audio ya generado no se toca",
+  );
+
+  await page.getByRole("button", { name: "Terminar con la voz anterior" }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#status-text")).toContainText("Capítulo listo");
+  await expect(page.locator("#status-text")).toContainText("1 nuevos");
+  await expect(row).toContainText("Sin conexión (CPU)");
+  await expect(row.getByText("Falta ensamblar")).toBeVisible();
+});
+
+test("restarting a chapter replaces its audio with the current voice", async ({ page }) => {
+  await page.goto("/?mock=1&profile=local&engine=edge&delay=10");
+  const row = page.locator("#chapter-list li").first();
+  await expect(row).toContainText("Sin conexión (CPU)");
+  await row.getByRole("button", { name: "Reintentar" }).click();
+
+  const dialog = page.locator("#completion-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#completion-restart-warning")).toContainText(
+    "Se borrará el audio ya generado de este capítulo",
+  );
+  await page.getByRole("button", { name: "Rehacer completo" }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#status-text")).toContainText("2 nuevos");
+  await expect(row).toContainText("En línea (Edge)");
+  await expect(row.getByText("Falta ensamblar")).toBeVisible();
+});
+
+test("cancelling the completion dialog leaves the chapter alone", async ({ page }) => {
+  await page.goto("/?mock=1&profile=local&engine=edge");
+  const row = page.locator("#chapter-list li").first();
+  await row.getByRole("button", { name: "Reintentar" }).click();
+
+  const dialog = page.locator("#completion-dialog");
+  await expect(dialog).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#status-text")).toHaveText(
+    "No se cambió nada: el capítulo sigue como estaba.",
+  );
+  await expect(row).toContainText("Incompleto · 1/2");
+  await expect(row).toContainText("Sin conexión (CPU)");
+});
+
+test("finishing a local chapter offers the download instead of Edge", async ({ page }) => {
+  await page.goto("/?mock=1&profile=local&engine=edge&models=missing");
+  const row = page.locator("#chapter-list li").first();
+  await row.getByRole("button", { name: "Reintentar" }).click();
+
+  await expect(page.locator("#completion-dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Terminar con la voz anterior" }).click();
+
+  await expect(page.locator("#download-dialog")).toBeVisible();
+  await expect(page.locator("#download-intro")).toContainText("149 MB");
+  await expect(page.locator("#completion-dialog")).toBeHidden();
+  await page.getByRole("button", { name: "Ahora no" }).click();
+
+  await expect(page.locator("#download-dialog")).toBeHidden();
+  await expect(page.locator("#status")).toHaveClass(/error/);
+  await expect(page.locator("#status")).toContainText("E_LOCAL_MODEL");
+  await expect(row).toContainText("Sin conexión (CPU)");
+  await expect(row).toContainText("Incompleto · 1/2");
+});
