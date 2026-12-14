@@ -13,7 +13,7 @@ use sonovia_application::{
     DEFAULT_TOLERANCE_MS,
 };
 use sonovia_audio::Mp3Assembler;
-use sonovia_domain::{EngineChoice, LibraryStore, RenderProfile};
+use sonovia_domain::{AudiobookStore, EngineChoice, LibraryStore, RenderProfile};
 use sonovia_models::{ModelProgress, ModelStatus};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};

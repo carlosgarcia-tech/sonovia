@@ -433,7 +433,8 @@ mod tests {
         let reservation = state.begin_render().expect("first render");
         let error = state
             .begin_render()
-            .expect_err("a render is already running");
+            .err()
+            .expect("a render is already running");
         assert_eq!(error.code, "E_RENDER_BUSY");
 
         drop(reservation);
@@ -460,7 +461,8 @@ mod tests {
         let state = AppState::new(directory.path()).expect("state");
         let error = state
             .synthesizer_for(EngineChoice::Local)
-            .expect_err("the models were never downloaded");
+            .err()
+            .expect("the models were never downloaded");
         assert_eq!(error.code, "E_LOCAL_MODEL");
     }
 }
