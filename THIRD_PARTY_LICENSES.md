@@ -5,8 +5,8 @@ Sonovia se distribuye bajo **GNU General Public License v3.0 o posterior**
 
 Este archivo reúne los componentes de terceros, sus licencias y las
 atribuciones que deben acompañar a la aplicación y a los binarios. Los textos
-de Apache-2.0, LGPL-3.0, LGPL-2.0 y CC BY 4.0 están en [`licenses/`](licenses/); la
-GPL-3.0 está en [`LICENSE`](LICENSE).
+de Apache-2.0, LGPL-3.0, LGPL-2.0, CC BY 4.0 y MIT (`siriwave`) están en
+[`licenses/`](licenses/); la GPL-3.0 está en [`LICENSE`](LICENSE).
 
 ## Motor sin conexión
 
@@ -822,7 +822,9 @@ espeak-ng es LAME (LGPL-2.0/3.0), ya descrita.
 ### Interfaz y tipografías empaquetadas
 
 La onda del reproductor usa `siriwave` 2.4.0 (MIT,
-<https://github.com/kopiro/siriwave>). Las tipografías se empaquetan con
+<https://github.com/kopiro/siriwave>); su texto completo y el aviso de copyright
+de Flavio Maria De Stefano están en
+[`licenses/MIT-siriwave.txt`](licenses/MIT-siriwave.txt). Las tipografías se empaquetan con
 `@fontsource` para que la app funcione sin conexión y sin depender de Google
 Fonts: Bricolage Grotesque, Cinzel, Figtree, JetBrains Mono, Rajdhani y
 UnifrakturCook bajo SIL Open Font License 1.1; Roboto Slab bajo Apache-2.0. El

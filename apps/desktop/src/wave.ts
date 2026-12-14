@@ -1,3 +1,9 @@
+/*
+ * siriwave 2.4.0 — MIT License
+ * Copyright (c) 2020 Flavio Maria De Stefano
+ * Full text in `licenses/MIT-siriwave.txt`.
+ */
+
 /**
  * Audio-reactive wave.
  *
