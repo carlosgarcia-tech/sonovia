@@ -4,12 +4,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sonovia_application::{
-    render_chapter, render_document_chapter, DocumentRenderJob, RenderConfig, RenderError,
-    SpeechSynthesizer, SynthesisConfig,
+    render_chapter, render_chapter_mode, render_document_chapter, DocumentRenderJob, RenderConfig,
+    RenderError, RenderMode, SpeechSynthesizer, SynthesisConfig,
 };
 use sonovia_domain::{
     AudiobookStore, BookId, BookRecord, ChapterId, ChapterRecord, DocumentFormat, EngineChoice,
-    FragmentState, LibraryStore, RenderProfile, TtsError, VoiceId,
+    FragmentState, LibraryStore, PlaybackPosition, PlaybackStore, RenderProfile, TtsError, VoiceId,
 };
 use sonovia_persistence::SqliteStore;
 use sonovia_test_support::{write_epub, EpubChapter, EpubSpec, EpubTocEntry, FakeTtsEngine};
@@ -287,6 +287,7 @@ async fn renders_a_chapter_straight_from_a_document() {
         path: &path,
         chapter: 1,
         config: &small_config(),
+        mode: RenderMode::Current,
     })
     .await
     .expect("document render");
@@ -323,6 +324,7 @@ async fn reports_a_missing_document_chapter() {
         path: &path,
         chapter: 9,
         config: &small_config(),
+        mode: RenderMode::Current,
     })
     .await
     .expect_err("missing chapter");
@@ -500,6 +502,160 @@ async fn a_finished_chapter_keeps_its_audio_when_another_engine_is_requested() {
             Some(vec![1, 2, 3])
         );
     }
+}
+
+#[tokio::test]
+async fn finishing_uses_the_engine_the_chapter_started_with() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let (_, chapter_id) = seed(&store, "Uno. Dos.");
+
+    let failed = render_chapter(
+        store.clone(),
+        synthesizer(Arc::new(FakeTtsEngine::failing())),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect("the run completes with every fragment failed");
+    assert_eq!(failed.failed, 2);
+
+    let edge = Arc::new(FakeTtsEngine::new());
+    let report = render_chapter_mode(
+        store.clone(),
+        synthesizer(edge.clone()),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+        RenderMode::Finish,
+    )
+    .await
+    .expect("finish with the stored engine");
+
+    assert_eq!(report.already_validated, 0);
+    assert_eq!(report.newly_validated, 2);
+    assert_eq!(report.failed, 0);
+    assert_eq!(edge.calls().len(), 2);
+    let profile = store
+        .chapter_profile(chapter_id)
+        .expect("profile")
+        .expect("the chapter is bound");
+    assert_eq!(profile.engine, EngineChoice::Edge);
+    assert_eq!(profile.spanish_voice, Some(VoiceId::spanish_default()));
+}
+
+#[tokio::test]
+async fn restarting_replaces_the_chapter_audio_and_profile() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let (_, chapter_id) = seed(&store, "Uno. Dos.");
+
+    render_chapter(
+        store.clone(),
+        synthesizer(Arc::new(FakeTtsEngine::failing())),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+    )
+    .await
+    .expect("the first run fails every fragment");
+    store
+        .save_position(chapter_id, &PlaybackPosition { position_ms: 900 })
+        .expect("save mark");
+    let before = store.fragments(chapter_id).expect("fragments");
+
+    let local = Arc::new(FakeTtsEngine::new());
+    let report = render_chapter_mode(
+        store.clone(),
+        offline_synthesizer(local.clone()),
+        chapter_id,
+        "Uno. Dos.",
+        &small_config(),
+        RenderMode::Restart,
+    )
+    .await
+    .expect("restart with the current engine");
+
+    assert_eq!(report.already_validated, 0, "nothing is reused");
+    assert_eq!(report.newly_validated, 2);
+    assert_eq!(local.calls().len(), 2, "the old audio is gone");
+    let after = store.fragments(chapter_id).expect("fragments");
+    assert_eq!(after.len(), 2);
+    assert_ne!(before[0].id, after[0].id, "the rows are recreated");
+    for fragment in &after {
+        assert_eq!(fragment.state, FragmentState::Validated);
+        assert_eq!(fragment.engine, Some(EngineChoice::Local));
+    }
+    let profile = store
+        .chapter_profile(chapter_id)
+        .expect("profile")
+        .expect("the chapter is bound");
+    assert_eq!(profile.engine, EngineChoice::Local);
+    assert_eq!(
+        store.position(chapter_id).expect("position"),
+        None,
+        "the playback mark belongs to audio that no longer exists"
+    );
+}
+
+#[tokio::test]
+async fn restarting_one_chapter_leaves_another_chapter_alone() {
+    let store = Arc::new(SqliteStore::open_in_memory().expect("store"));
+    let (book_id, first) = seed(&store, "Uno.");
+    let second = store
+        .upsert_chapter(
+            book_id,
+            &ChapterRecord {
+                index: 2,
+                parser_id: "epub:ch2".to_owned(),
+                title: "Capítulo 2".to_owned(),
+                level: 1,
+                text: "Dos.".to_owned(),
+            },
+        )
+        .expect("second chapter");
+    for (chapter, text) in [(first, "Uno."), (second, "Dos.")] {
+        render_chapter(
+            store.clone(),
+            synthesizer(Arc::new(FakeTtsEngine::new())),
+            chapter,
+            text,
+            &small_config(),
+        )
+        .await
+        .expect("render");
+    }
+    let second_profile = store.chapter_profile(second).expect("profile");
+    let second_fragments = store.fragments(second).expect("fragments");
+
+    render_chapter_mode(
+        store.clone(),
+        offline_synthesizer(Arc::new(FakeTtsEngine::new())),
+        first,
+        "Uno.",
+        &small_config(),
+        RenderMode::Restart,
+    )
+    .await
+    .expect("restart the first chapter");
+
+    assert_eq!(
+        store
+            .chapter_profile(first)
+            .expect("profile")
+            .expect("bound")
+            .engine,
+        EngineChoice::Local
+    );
+    assert_eq!(
+        store.chapter_profile(second).expect("profile"),
+        second_profile,
+        "another chapter keeps its engine"
+    );
+    assert_eq!(
+        store.fragments(second).expect("fragments"),
+        second_fragments,
+        "another chapter keeps its audio and rows"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
