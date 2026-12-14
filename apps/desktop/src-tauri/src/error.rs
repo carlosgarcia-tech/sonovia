@@ -7,6 +7,7 @@
 use serde::Serialize;
 use sonovia_application::{AssemblyError, PlayerError, RenderError};
 use sonovia_domain::{DocumentError, StoreError, TtsError};
+use sonovia_models::ModelError;
 
 /// Failure returned to the frontend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -70,6 +71,12 @@ impl From<StoreError> for CommandError {
 
 impl From<TtsError> for CommandError {
     fn from(error: TtsError) -> Self {
+        Self::new(error.code(), error.to_string())
+    }
+}
+
+impl From<ModelError> for CommandError {
+    fn from(error: ModelError) -> Self {
         Self::new(error.code(), error.to_string())
     }
 }

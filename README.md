@@ -263,7 +263,7 @@ El motor predeterminado es Edge TTS, un servicio externo de Microsoft. **El
 texto que sintetizas con Edge sale de tu máquina** y se envía por WebSocket a un
 endpoint público no oficial; no tiene SLA. Sonovia también incluye un motor de
 voz local opcional que funciona sin conexión, nunca cambia de motor por su
-cuenta y requiere descargar los modelos de voz. Consulta
+cuenta y descarga sus modelos desde la propia app. Consulta
 [`docs/WORKFLOW.md`](docs/WORKFLOW.md).
 
 ## Documentación

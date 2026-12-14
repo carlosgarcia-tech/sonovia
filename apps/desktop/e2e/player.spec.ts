@@ -83,9 +83,78 @@ test("restores the previous voice when the switch fails", async ({ page }) => {
   await select.selectOption("local");
 
   await expect(page.locator("#status")).toHaveClass(/error/);
-  await expect(page.locator("#status")).toContainText("E_LOCAL_MODEL");
+  await expect(page.locator("#status")).toContainText("E_CONFIG");
   await expect(select).toHaveValue("edge");
   await expect(select).toBeEnabled();
+});
+
+test("downloads the offline voices before switching", async ({ page }) => {
+  await page.goto("/?mock=1&seeded=1&models=missing&delay=10");
+  const select = page.locator("#engine-select");
+  const dialog = page.locator("#download-dialog");
+  await expect(select).toHaveValue("edge");
+
+  await select.selectOption("local");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#download-intro")).toContainText("149 MB");
+
+  await page.getByRole("button", { name: "Descargar" }).click();
+  await expect(page.locator("#download-progress")).toBeVisible();
+  await expect(page.locator("#download-detail")).toContainText("Descargando");
+
+  await expect(select).toHaveValue("local");
+  await expect(page.locator("#status-text")).toHaveText("Voz: Sin conexión (CPU).");
+  await expect(dialog).toBeHidden();
+  await expect(select).toBeEnabled();
+});
+
+test("cancelling the download keeps the previous voice", async ({ page }) => {
+  await page.goto("/?mock=1&seeded=1&models=missing&delay=80");
+  const select = page.locator("#engine-select");
+
+  await select.selectOption("local");
+  await page.getByRole("button", { name: "Descargar" }).click();
+  await expect(page.locator("#download-detail")).toContainText("Descargando");
+  await page.getByRole("button", { name: "Cancelar" }).click();
+
+  await expect(page.locator("#download-dialog")).toBeHidden();
+  await expect(select).toHaveValue("edge");
+  await expect(page.locator("#status-text")).toHaveText("Descarga cancelada.");
+});
+
+test("offers a retry when the model download fails", async ({ page }) => {
+  await page.goto("/?mock=1&seeded=1&models=missing&fail=download");
+  const select = page.locator("#engine-select");
+
+  await select.selectOption("local");
+  await page.getByRole("button", { name: "Descargar" }).click();
+
+  await expect(page.locator("#download-error")).toContainText("E_MODEL_NETWORK");
+  await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+  await page.getByRole("button", { name: "Cerrar" }).click();
+
+  await expect(page.locator("#download-dialog")).toBeHidden();
+  await expect(select).toHaveValue("edge");
+  await expect(select).toBeEnabled();
+});
+
+test("offers the download when a local render has no models", async ({ page }) => {
+  await page.goto("/?mock=1&seeded=1&models=missing&engine=local&delay=10");
+  await expect(page.locator("#engine-select")).toHaveValue("local");
+
+  await page
+    .locator("#chapter-list li")
+    .nth(1)
+    .getByRole("button", { name: "Renderizar" })
+    .click();
+  await expect(page.locator("#download-dialog")).toBeVisible();
+
+  await page.getByRole("button", { name: "Descargar" }).click();
+  await expect(page.locator("#download-dialog")).toBeHidden();
+  await expect(page.locator("#status-text")).toContainText("Capítulo listo");
+  await expect(page.locator("#chapter-list li").nth(1)).toContainText(
+    "Sin conexión (CPU)",
+  );
 });
 
 test("reports an import failure instead of hiding it", async ({ page }) => {

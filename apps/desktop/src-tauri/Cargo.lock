@@ -4377,6 +4377,7 @@ dependencies = [
  "sonovia-application",
  "sonovia-audio",
  "sonovia-domain",
+ "sonovia-models",
  "sonovia-persistence",
  "sonovia-tts",
  "tauri",
@@ -4403,6 +4404,18 @@ version = "0.10.0"
 dependencies = [
  "async-trait",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sonovia-models"
+version = "0.10.0"
+dependencies = [
+ "bzip2 0.5.2",
+ "serde",
+ "sha2",
+ "tar",
+ "thiserror 2.0.21",
+ "ureq",
 ]
 
 [[package]]

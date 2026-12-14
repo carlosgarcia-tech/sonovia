@@ -404,6 +404,27 @@ audio {
   background: rgb(0 0 0 / 60%);
 }
 
+.download-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+}
+
+.download-dialog progress {
+  width: 100%;
+  margin: 0.75rem 0 0.5rem;
+}
+
+.download-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.download-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .licenses-heading {
   display: flex;
   align-items: center;

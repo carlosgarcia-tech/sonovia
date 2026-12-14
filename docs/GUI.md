@@ -1,6 +1,6 @@
 # GUI de Sonovia
 
-Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.8.0).
+Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.10.0).
 Describe la ventana, las pantallas, los estados, los flujos completos, los
 errores visibles y los datos que la interfaz guarda.
 
@@ -64,7 +64,8 @@ redimensionable y no tiene menú, bandeja del sistema ni varias pestañas.
 - Cada operación escribe un mensaje nuevo.
 - Los errores se muestran en rojo y en negrita (`class="status error"`).
 - El siguiente mensaje correcto vuelve al estilo normal.
-- No hay diálogos modales, notificaciones emergentes ni botón de cerrar.
+- Los avisos de operación no usan diálogos. Las licencias de terceros y la
+  descarga de modelos sí abren un `<dialog>` modal.
 - El texto es accesible: `role="status"` y `aria-live="polite"`.
 - Al lado hay una barra `<progress>` con etiqueta accesible. Es indeterminada
   mientras no se conoce el total y determinada cuando hay datos reales.
@@ -121,6 +122,24 @@ Además de los errores con código, la interfaz puede mostrar:
 | `No se pudo iniciar Sonovia.` | Falló el arranque antes de crear la app. |
 | `Falta el elemento #<id> en la interfaz` | El HTML no contiene un elemento esperado; es un fallo de desarrollo. |
 | `Ha ocurrido un error inesperado.` | El rechazo no tiene forma de error reconocible. |
+
+### 3.4 Selector de voz y descarga de modelos
+
+La cabecera tiene un selector `Voz` con dos opciones: `En línea (Edge)` y
+`Sin conexión (CPU)`. La elección se guarda en la base y sobrevive al reinicio.
+
+- Con `En línea (Edge)` aparece el aviso de que el texto se envía al servicio de
+  Microsoft Edge. Con la voz local el aviso desaparece.
+- El selector se bloquea mientras hay una operación o un cambio de voz en curso.
+- Si el cambio a la voz local falla porque faltan los modelos, la app abre el
+  diálogo **Descargar voces sin conexión** con el tamaño de la descarga
+  (149 MB), una barra de avance por fase y los botones `Descargar`,
+  `Ahora no`/`Cancelar` y, tras un fallo, `Reintentar` y `Cerrar`.
+- La descarga se verifica con SHA-256 y solo se instala al descomprimirse por
+  completo. Cancelar o fallar no deja modelos incompletos ni cambia la voz
+  activa.
+- Si la voz guardada es la local y faltan los modelos, la app arranca igual;
+  renderizar responde `E_LOCAL_MODEL` y la descarga se ofrece al elegir la voz.
 
 ## 4. Pantalla: biblioteca vacía
 
@@ -512,6 +531,19 @@ capítulo.
 Los detalles completos de la capa de aplicación están en
 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) y en los ADR de `docs/decisions/`.
 
+### 10.5 Modelos y voz sin conexión
+
+| Código | Cuándo aparece |
+| --- | --- |
+| `E_LOCAL_MODEL` | Se elige la voz local sin modelos, o se renderiza con ella sin ellos. |
+| `E_CONFIG` | La build no incluye el motor local o el nombre de motor es desconocido. |
+| `E_MODEL_BUSY` | Ya hay una descarga de modelos en curso. |
+| `E_MODEL_NETWORK` | No se pudo conectar o el servidor cortó la descarga. |
+| `E_MODEL_CHECKSUM` | El tamaño o el SHA-256 no coinciden con los fijados. |
+| `E_MODEL_ARCHIVE` | El `.tar.bz2` no se puede descomprimir o le faltan archivos. |
+| `E_MODEL_CANCELLED` | El usuario canceló la descarga. |
+| `E_MODEL_IO` | Fallo local al guardar, mover o instalar los modelos. |
+
 ## 11. Datos que guarda la GUI
 
 La app usa el directorio de datos de Tauri, resuelto a partir del identificador
@@ -606,6 +638,8 @@ durante el render.
     restante aproximado y formato de duración.
   - `chapter-presentation.test.ts`: texto, acciones, bloqueos y progreso de cada
     estado de capítulo.
+  - `model-download.test.ts`: porcentaje total, etiquetas de fase y de voz,
+    formato de tamaño y detección de los códigos de descarga.
 - **Playwright** (`apps/desktop/e2e/player.spec.ts`) cubre con `?mock=1`:
   - importar, renderizar, ensamblar, reproducir, guardar y reanudar,
   - mostrar un error de importación en la línea de estado,
@@ -614,11 +648,17 @@ durante el render.
   - doble clic que solo lanza un render,
   - fallo de render que vuelve a habilitar los controles,
   - seleccionar un libro que cierra el índice,
-  - reproducción activa durante un render.
+  - reproducción activa durante un render,
+  - descargar las voces antes de cambiar a la voz local,
+  - cancelar la descarga y conservar la voz anterior,
+  - reintentar una descarga fallida,
+  - ofrecer la descarga desde un render local sin modelos.
 - El backend en memoria (`src/dev-mock.ts`) simula uno o dos EPUB, un audio WAV
   de silencio de 12 s, demoras por fragmento, fallos de cada comando, progreso
-  parcial y cancelación del selector. Solo se carga en desarrollo con `?mock=1`;
-  el build de producción no lo incluye.
+  parcial y cancelación del selector, voces descargadas o ausentes
+  (`models=missing`) y el avance o el fallo de la descarga (`fail=download`).
+  Solo se carga en desarrollo con `?mock=1`; el build de producción no lo
+  incluye.
 - Las pruebas E2E no arrancan Tauri, no usan GTK/WebKit, no llaman a Edge TTS y
   no validan códecs reales. La compilación y las pruebas del shell se hacen en
   CI y con `npm run tauri dev` en un equipo con las dependencias del sistema.
@@ -633,11 +673,12 @@ durante el render.
 | `apps/desktop/src/render-progress.ts` | Cálculo puro del porcentaje y del tiempo restante. |
 | `apps/desktop/src/chapter-presentation.ts` | Texto, acciones y bloqueos de cada fila de capítulo. |
 | `apps/desktop/src/player.ts` | Reglas puras de tiempo, reanudación y guardado. |
+| `apps/desktop/src/model-download.ts` | Etiquetas, porcentaje y errores de la descarga de voces. |
 | `apps/desktop/src/api.ts` | Cliente IPC y selector de archivos. |
 | `apps/desktop/src/types.ts` | Contrato de datos entre frontend y backend. |
 | `apps/desktop/src/dev-mock.ts` | Backend en memoria para desarrollo y E2E. |
 | `apps/desktop/src/styles.css` | Tema, estados visuales y adaptación a móvil. |
 | `apps/desktop/src-tauri/src/commands.rs` | Comandos IPC y validación de rutas. |
 | `apps/desktop/src-tauri/src/error.rs` | Códigos y mensajes que cruzan el IPC. |
-| `apps/desktop/src-tauri/src/state.rs` | Base, sintetizador y raíz de audio. |
+| `apps/desktop/src-tauri/src/state.rs` | Base, sintetizador, descargas y raíz de audio. |
 | `apps/desktop/src-tauri/tauri.conf.json` | Ventana, CSP, protocolo asset y bundles. |

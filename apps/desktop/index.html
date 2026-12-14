@@ -105,6 +105,18 @@
       </p>
     </footer>
 
+    <dialog id="download-dialog" class="licenses-dialog download-dialog" aria-labelledby="download-title">
+      <h2 id="download-title">Descargar voces sin conexión</h2>
+      <p id="download-intro" class="hint"></p>
+      <progress id="download-progress" class="status-progress" max="100" value="0" hidden></progress>
+      <p id="download-detail" class="meta"></p>
+      <p id="download-error" class="download-error" role="alert" hidden></p>
+      <form method="dialog" class="download-actions">
+        <button id="download-cancel" type="button">Ahora no</button>
+        <button id="download-start" class="primary" type="button">Descargar</button>
+      </form>
+    </dialog>
+
     <dialog id="licenses-dialog" class="licenses-dialog" aria-labelledby="licenses-title">
       <div class="licenses-heading">
         <h2 id="licenses-title">Licencias de terceros</h2>

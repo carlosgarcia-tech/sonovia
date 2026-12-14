@@ -45,8 +45,10 @@ conserva este aviso y los textos de
 
 ## Voces locales
 
-Las voces no viajan en el instalador: se descargan al activar la voz sin
-conexión. Aun así, la app muestra su atribución y este archivo la conserva.
+Las voces no viajan en el instalador: la app las descarga desde
+<https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models> al activar la
+voz sin conexión y comprueba el tamaño y el SHA-256 antes de instalarlas. Aun
+así, la app muestra su atribución y este archivo la conserva.
 
 ### es_MX-claude-high
 

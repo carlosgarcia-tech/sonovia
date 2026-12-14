@@ -13,6 +13,8 @@ use sonovia_application::{
 };
 use sonovia_audio::Mp3Assembler;
 use sonovia_domain::EngineChoice;
+use sonovia_models::{ModelProgress, ModelStatus};
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::CommandError;
@@ -128,7 +130,7 @@ pub async fn render_chapter(
 ) -> Result<RenderSummary, CommandError> {
     let path = canonical_file(&book_path)?;
     let store = state.audiobook_store();
-    let synthesizer = state.synthesizer();
+    let synthesizer = state.synthesizer()?;
     let config = RenderConfig::default();
     let outcome = run_render(DocumentRenderJob {
         store,
@@ -172,6 +174,60 @@ pub fn set_engine_setting(engine: String, state: State<'_, AppState>) -> Result<
         )
     })?;
     state.set_engine(engine)
+}
+
+/// Reports which offline voice models are missing and how much they weigh.
+#[tauri::command]
+pub fn model_status(state: State<'_, AppState>) -> ModelStatus {
+    state.model_status()
+}
+
+/// Downloads, verifies and installs the missing offline voices.
+///
+/// Progress is streamed through `on_progress`, so the webview can show the
+/// size, the current phase and a cancel button without polling. The blocking
+/// transfer runs on a worker thread; the command resolves when both voices are
+/// installed or the run fails.
+///
+/// # Errors
+///
+/// Returns `E_MODEL_BUSY` when another download is running, and the
+/// `sonovia-models` code (`E_MODEL_NETWORK`, `E_MODEL_CHECKSUM`,
+/// `E_MODEL_ARCHIVE`, `E_MODEL_CANCELLED`) when the run cannot finish.
+#[tauri::command]
+pub async fn download_models(
+    app: AppHandle,
+    on_progress: Channel<ModelProgress>,
+) -> Result<ModelStatus, CommandError> {
+    let control = {
+        let state = app.state::<AppState>();
+        state.begin_download()?
+    };
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        state.install_models(control.as_ref(), |progress| {
+            // A closed window only drops the progress, never the download.
+            let _ = on_progress.send(progress);
+        })
+    })
+    .await
+    .map_err(|error| {
+        CommandError::new(
+            "E_MODEL_IO",
+            format!("the model download task failed: {error}"),
+        )
+    })??;
+    Ok(app.state::<AppState>().model_status())
+}
+
+/// Asks the running model download to stop after the current chunk.
+///
+/// The download command then resolves with `E_MODEL_CANCELLED` and removes
+/// every partial file, so no incomplete voice stays on disk.
+#[tauri::command]
+pub fn cancel_model_download(state: State<'_, AppState>) {
+    state.cancel_download();
 }
 
 /// Assembles every fully validated chapter into MP3 files.

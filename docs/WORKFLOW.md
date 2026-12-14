@@ -125,9 +125,23 @@ funciona igual.
 
 ## 4. Modelos de voz locales
 
-Los modelos no están en el repositorio ni en el instalador. La app los pedirá
-al activar la voz sin conexión; esa descarga todavía no está implementada, así
-que por ahora se colocan a mano.
+Los modelos no están en el repositorio ni en el instalador: entre las dos voces
+pesan unos 149 MB.
+
+### 4.1 Descarga desde la app
+
+Al elegir «Sin conexión (CPU)» la app comprueba si las dos voces están
+instaladas. Si falta alguna, abre un diálogo con el tamaño de la descarga
+(149 MB), descarga los paquetes desde GitHub, muestra el avance por voz y por
+fase (descarga, verificación, descompresión e instalación) y permite cancelar en
+cualquier momento.
+
+Cada paquete se guarda en `models/.downloads/`; la app comprueba el tamaño y el
+SHA-256 fijado en [`crates/models/src/spec.rs`](../crates/models/src/spec.rs), lo
+descomprime en un directorio temporal y solo entonces lo mueve a
+`models/<voz>/`. Una descarga cancelada, truncada o corrupta no deja ninguna voz
+válida a medias, y la app copia `espeak-ng-data` a la voz inglesa cuando su
+paquete no lo incluye.
 
 La estructura que espera el motor es una carpeta por voz:
 
@@ -143,10 +157,14 @@ La estructura que espera el motor es una carpeta por voz:
     └── espeak-ng-data/
 ```
 
-La app de escritorio usa ese directorio. La CLI acepta
-`--local-models <directorio>` o la variable `SONOVIA_LOCAL_MODELS`.
+La app de escritorio usa ese directorio. La CLI no descarga modelos: lee el
+mismo directorio o el indicado con `--local-models <directorio>` o la variable
+`SONOVIA_LOCAL_MODELS`.
 
-Descarga los dos paquetes oficiales con los comandos de tu plataforma:
+### 4.2 Colocarlos a mano
+
+Si prefieres preparar las voces antes de abrir la app, o usas la CLI en otro
+equipo, descarga los dos paquetes oficiales con los comandos de tu plataforma:
 
 ### Linux
 
@@ -175,9 +193,17 @@ tar -xjf vits-piper-es_MX-claude-high.tar.bz2
 tar -xjf vits-piper-en_US-libritts_r-medium.tar.bz2
 ```
 
-Los paquetes se publican sin un SHA-256 en la tarjeta. Para comprobar que la
-descarga no está truncada, `tar -tjf archivo.tar.bz2` (o `tar.exe -tjf` en
-Windows) debe listar el contenido sin errores; si falla, vuelve a descargar.
+Los paquetes se publican sin un SHA-256 en la tarjeta. La app fija estos
+archivos; puedes comprobar la descarga manual con `sha256sum` (o
+`Get-FileHash -Algorithm SHA256` en PowerShell):
+
+| Voz | Tamaño | SHA-256 |
+| --- | --- | --- |
+| `es_MX-claude-high` | 67 207 890 B | `ec33fb689c248fe64810aab564cba97babf0f506672cfd404928d46e751a4721` |
+| `en_US-libritts_r-medium` | 82 038 311 B | `10dc268f3e371696d721486123e2705a9fc1faa113491979fde4d88dba1f1b1c` |
+
+Además, `tar -tjf archivo.tar.bz2` (o `tar.exe -tjf` en Windows) debe listar el
+contenido sin errores; si falla, vuelve a descargar.
 
 Cada paquete trae el `.onnx`, `tokens.txt`, `espeak-ng-data/` y la tarjeta del
 modelo. Copia los archivos con los nombres que espera Sonovia.
@@ -445,6 +471,13 @@ SONOVIA_LOCAL_MODELS="$HOME/.local/share/tech.carlosgarcia.sonovia/models" \
 cargo test -p sonovia-tts --features local --test local_models -- --ignored
 ```
 
+Descarga real de las dos voces desde GitHub y comprobación de los SHA-256
+fijados (unos 150 MB):
+
+```bash
+cargo test -p sonovia-models -- --ignored
+```
+
 ### Shell Tauri
 
 ```bash
@@ -533,8 +566,13 @@ al activar la voz local; el resto de la biblioteca funciona igual.
   `apps/desktop/src-tauri`.
 - **La descarga de sherpa-onnx falla**: revisa la red o usa
   `SHERPA_ONNX_ARCHIVE_DIR` con el `.tar.bz2` ya descargado.
-- **`E_LOCAL_MODEL`**: falta un archivo del modelo. El error nombra el primero
-  que no encuentra; comprueba la estructura de la sección 4.
+- **`E_LOCAL_MODEL`**: falta un archivo del modelo. En la app, elegir la voz
+  sin conexión ofrece descargarlos; en la CLI, comprueba la estructura de la
+  sección 4.
+- **`E_MODEL_*` al descargar**: `E_MODEL_NETWORK` (red), `E_MODEL_CHECKSUM`
+  (archivo alterado o truncado), `E_MODEL_ARCHIVE` (paquete inválido),
+  `E_MODEL_CANCELLED` (cancelado) y `E_MODEL_BUSY` (ya hay una descarga). El
+  diálogo permite reintentar y no deja modelos a medias.
 - **`E_CONFIG` con `--engine local`**: la build se hizo con
   `--no-default-features` o sin la feature `local`.
 - **`E_RENDER_PROFILE`**: el capítulo se empezó a renderizar con otro motor o

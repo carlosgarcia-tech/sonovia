@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import type {
@@ -7,6 +7,8 @@ import type {
   BookView,
   DocumentInfo,
   EngineChoice,
+  ModelProgress,
+  ModelStatus,
   RenderSummary,
 } from "./types";
 
@@ -22,6 +24,13 @@ const tauriBackend: Backend = {
   clearResume: (bookPath, chapter) => invoke<void>("clear_resume", { bookPath, chapter }),
   engineSetting: () => invoke<EngineChoice>("engine_setting"),
   setEngine: (engine) => invoke<void>("set_engine_setting", { engine }),
+  modelStatus: () => invoke<ModelStatus>("model_status"),
+  downloadModels(onProgress) {
+    const channel = new Channel<ModelProgress>();
+    channel.onmessage = onProgress;
+    return invoke<ModelStatus>("download_models", { onProgress: channel });
+  },
+  cancelModelDownload: () => invoke<void>("cancel_model_download"),
   async pickBook() {
     const selected = await open({
       multiple: false,

@@ -38,6 +38,7 @@ serde = { version = "1", features = ["derive"] }
 sonovia-application = { path = "../../../crates/application" }
 sonovia-audio = { path = "../../../crates/audio" }
 sonovia-domain = { path = "../../../crates/domain" }
+sonovia-models = { path = "../../../crates/models" }
 sonovia-persistence = { path = "../../../crates/persistence" }
 sonovia-tts = { path = "../../../crates/tts_engine", default-features = false }
 tauri = { version = "=2.11.6", features = ["protocol-asset"] }

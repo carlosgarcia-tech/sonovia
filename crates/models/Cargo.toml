@@ -1,0 +1,23 @@
+[package]
+name = "sonovia-models"
+description = "Download, verify and install the offline voice models for Sonovia"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bzip2.workspace = true
+serde.workspace = true
+sha2.workspace = true
+tar.workspace = true
+thiserror.workspace = true
+ureq = { workspace = true, features = ["tls"] }
+
+[dev-dependencies]
+tempfile.workspace = true

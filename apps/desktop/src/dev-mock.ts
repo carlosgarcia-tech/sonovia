@@ -15,6 +15,9 @@
 // - `engine=edge|local` starts with that voice and remembers it, like the
 //   real shell does in its store.
 // - `fail=engine` makes the voice switch fail.
+// - `models=missing` starts without the offline voices, so choosing them opens
+//   the download dialog.
+// - `fail=download` makes the model download fail once.
 
 import type {
   AssemblySummary,
@@ -24,6 +27,8 @@ import type {
   ChapterState,
   DocumentInfo,
   EngineChoice,
+  ModelProgress,
+  ModelStatus,
   RenderSummary,
 } from "./types";
 
@@ -52,6 +57,16 @@ const BOOKS = [
 const TRACK_DURATION_MS = 12_000;
 const ENGINE_KEY = "sonovia.mock.engine";
 
+const MODEL_BYTES = {
+  es: 67_207_890,
+  en: 82_038_311,
+};
+const MODEL_TOTAL_BYTES = MODEL_BYTES.es + MODEL_BYTES.en;
+const MODEL_VOICES = [
+  { voice: "es_MX-claude-high", bytes: MODEL_BYTES.es },
+  { voice: "en_US-libritts_r-medium", bytes: MODEL_BYTES.en },
+];
+
 export function createMockBackend(params: URLSearchParams): Backend {
   const fail = params.get("fail");
   const cancel = params.get("cancel") === "1";
@@ -63,6 +78,9 @@ export function createMockBackend(params: URLSearchParams): Backend {
     params.get("books") === "2" ? [...BOOKS] : [BOOKS[0]];
   const audio = sampleAudio();
   let engine = initialEngine(params);
+  let modelsInstalled = params.get("models") !== "missing";
+  let downloading = false;
+  let downloadCancelled = false;
 
   const totals = new Map<string, number>();
   const validated = new Map<string, number>();
@@ -169,6 +187,9 @@ export function createMockBackend(params: URLSearchParams): Backend {
       if (fail === "render") {
         throw { code: "E_TTS_NETWORK", message: "El servicio de voz no responde" };
       }
+      if (engine === "local" && !modelsInstalled) {
+        throw { code: "E_LOCAL_MODEL", message: "Faltan los modelos sin conexión" };
+      }
       if (rendering.size > 0) {
         throw { code: "E_TEST_DUPLICATE", message: "Ya hay un render en curso" };
       }
@@ -247,10 +268,69 @@ export function createMockBackend(params: URLSearchParams): Backend {
 
     async setEngine(requested) {
       if (fail === "engine") {
+        throw { code: "E_CONFIG", message: "Este build no incluye el motor sin conexión" };
+      }
+      if (requested === "local" && !modelsInstalled) {
         throw { code: "E_LOCAL_MODEL", message: "Faltan los modelos sin conexión" };
       }
       engine = requested;
       storeEngine(engine);
+    },
+
+    async modelStatus(): Promise<ModelStatus> {
+      return {
+        installed: modelsInstalled,
+        missing: modelsInstalled
+          ? []
+          : MODEL_VOICES.map((model) => model.voice),
+        required_bytes: modelsInstalled ? 0 : MODEL_TOTAL_BYTES,
+        total_bytes: MODEL_TOTAL_BYTES,
+      };
+    },
+
+    async downloadModels(onProgress) {
+      if (downloading) {
+        throw { code: "E_MODEL_BUSY", message: "Ya hay una descarga en curso" };
+      }
+      if (fail === "download") {
+        throw { code: "E_MODEL_NETWORK", message: "No se pudo descargar el modelo" };
+      }
+      downloading = true;
+      downloadCancelled = false;
+      try {
+        let done = 0;
+        for (const model of MODEL_VOICES) {
+          let downloaded = 0;
+          while (downloaded < model.bytes) {
+            await sleep(delayMs || 30);
+            guardCancelled(downloadCancelled);
+            downloaded = Math.min(
+              model.bytes,
+              downloaded + Math.ceil(model.bytes / 8),
+            );
+            onProgress(
+              progress(model.voice, "downloading", downloaded, model.bytes, done),
+            );
+          }
+          for (const phase of ["verifying", "extracting", "installing"] as const) {
+            await sleep(delayMs || 30);
+            guardCancelled(downloadCancelled);
+            onProgress(progress(model.voice, phase, model.bytes, model.bytes, done));
+          }
+          done += model.bytes;
+          onProgress(
+            progress(model.voice, "completed", model.bytes, model.bytes, done),
+          );
+        }
+        modelsInstalled = true;
+        return await this.modelStatus();
+      } finally {
+        downloading = false;
+      }
+    },
+
+    async cancelModelDownload() {
+      downloadCancelled = true;
     },
 
     async pickBook() {
@@ -332,6 +412,29 @@ function sleep(ms: number): Promise<void> {
     return Promise.resolve();
   }
   return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function guardCancelled(cancelled: boolean): void {
+  if (cancelled) {
+    throw { code: "E_MODEL_CANCELLED", message: "Descarga cancelada" };
+  }
+}
+
+function progress(
+  voice: string,
+  phase: ModelProgress["phase"],
+  downloaded: number,
+  total: number,
+  done: number,
+): ModelProgress {
+  return {
+    voice,
+    phase,
+    downloaded,
+    total,
+    overall_downloaded: Math.min(MODEL_TOTAL_BYTES, done + downloaded),
+    overall_total: MODEL_TOTAL_BYTES,
+  };
 }
 
 // 8 kHz, mono, 8-bit PCM silence. Small enough for a data URL and long enough

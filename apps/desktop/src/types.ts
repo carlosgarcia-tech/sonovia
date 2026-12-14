@@ -6,6 +6,32 @@ export type ChapterState = "empty" | "partial" | "ready";
 /** Engine that synthesizes the audio. */
 export type EngineChoice = "edge" | "local";
 
+/** Step of the offline model download. */
+export type ModelPhase =
+  | "downloading"
+  | "verifying"
+  | "extracting"
+  | "installing"
+  | "completed";
+
+/** Progress of one offline voice download. */
+export interface ModelProgress {
+  voice: string;
+  phase: ModelPhase;
+  downloaded: number;
+  total: number;
+  overall_downloaded: number;
+  overall_total: number;
+}
+
+/** Installation state of the offline voices. */
+export interface ModelStatus {
+  installed: boolean;
+  missing: string[];
+  required_bytes: number;
+  total_bytes: number;
+}
+
 /** Engine and voices recorded for one chapter. */
 export interface ChapterProfile {
   engine: EngineChoice;
@@ -80,6 +106,9 @@ export interface Backend {
   clearResume(bookPath: string, chapter: number): Promise<void>;
   engineSetting(): Promise<EngineChoice>;
   setEngine(engine: EngineChoice): Promise<void>;
+  modelStatus(): Promise<ModelStatus>;
+  downloadModels(onProgress: (progress: ModelProgress) => void): Promise<ModelStatus>;
+  cancelModelDownload(): Promise<void>;
   pickBook(): Promise<string | null>;
   sourceUrl(file: string): string;
 }

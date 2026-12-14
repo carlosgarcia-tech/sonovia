@@ -29,6 +29,13 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 - CI: prueba la CLI con `--no-default-features` para mantener honesta la ruta
   sin motor local; la app de escritorio se compila y prueba con el motor local
   por defecto en Linux y Windows.
+- La app descarga las voces sin conexión al activarlas: muestra el tamaño y el
+  avance por fase, permite cancelar y verifica tamaño y SHA-256 antes de
+  instalar. Una descarga incompleta o cancelada nunca queda como válida y el
+  motor no cambia de voz por su cuenta.
+- Crate `sonovia-models`: catálogo de modelos, descarga con progreso y
+  cancelación, verificación SHA-256, extracción segura de `.tar.bz2` e
+  instalación atómica.
 
 ### Fixed
 
