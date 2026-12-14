@@ -359,6 +359,11 @@ export class Appearance {
     this.sync();
   }
 
+  /** Whether "Libro 3D con el mouse" is enabled. */
+  tiltEnabled(): boolean {
+    return this.settings.tilt;
+  }
+
   /** Updates the book used for the cover and its stable 3D tint. */
   setBook(path: string): void {
     this.currentBook = path;

@@ -12,6 +12,7 @@ import "@fontsource/unifrakturcook/700.css";
 import { App, collectElements } from "./app";
 import { Appearance } from "./appearance";
 import { createBackend } from "./api";
+import { createEffects } from "./effects";
 import { createVoiceView } from "./voice-sim/view";
 import { attachAudioWave } from "./wave";
 
@@ -23,6 +24,13 @@ async function main(): Promise<void> {
     appearance.start();
     const app = new App(backend, collectElements(), {
       onBookChange: (path) => appearance.setBook(path),
+    });
+    createEffects({
+      enabled: () => appearance.tiltEnabled(),
+      book: element("book", HTMLElement),
+      stage: element("stage", HTMLElement),
+      player: element("player", HTMLElement),
+      character: element("char", HTMLElement),
     });
     createVoiceView({ chapter: () => app.currentChapter() }).bind();
     await app.start();
@@ -46,3 +54,11 @@ async function main(): Promise<void> {
 }
 
 void main();
+
+function element<T extends HTMLElement>(id: string, constructor: { new (): T }): T {
+  const found = document.getElementById(id);
+  if (!(found instanceof constructor)) {
+    throw new Error(`Falta el elemento #${id} en la interfaz`);
+  }
+  return found;
+}
