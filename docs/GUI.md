@@ -771,6 +771,7 @@ durante el render.
 | `apps/desktop/src/appearance.ts` | Panel Apariencia, temas y `localStorage`. |
 | `apps/desktop/src/particles.ts` | Partículas del tema sobre `<canvas>`. |
 | `apps/desktop/src/book-cover.ts` | Matiz estable del libro 3D según su ruta. |
+| `apps/desktop/src/effects.ts` | Brillo especular, inclinación 3D y paralaje. |
 | `apps/desktop/src/playback-nav.ts` | Reglas de Anterior y Siguiente. |
 | `apps/desktop/src/wave.ts` | Onda `siriwave` conectada al audio real. |
 | `apps/desktop/src/level.ts` | Volumen 0..1 a partir del dominio del tiempo. |
@@ -807,7 +808,10 @@ Contiene:
 - **Restablecer tema**, que vuelve a los valores iniciales.
 
 El libro 3D muestra el título real y un matiz estable derivado de la ruta del
-libro, no del orden en la biblioteca.
+libro, no del orden en la biblioteca. Con el interruptor activo, el puntero
+inclina el libro y el reproductor y desplaza el personaje con un suavizado;
+también dibuja el brillo especular de los paneles de cristal. Con movimiento
+reducido, los efectos y las animaciones no se inician.
 
 Las preferencias se guardan en `localStorage` bajo la clave `sonovia-ui`. Un
 valor corrupto, un tema desconocido, números fuera de rango o imágenes que no
