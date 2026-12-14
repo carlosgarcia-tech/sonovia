@@ -145,11 +145,51 @@ impl RenderError {
     }
 }
 
+/// How a render treats fragments produced by a previous engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderMode {
+    /// Resume the chapter only if it is bound to the engine in use. A chapter
+    /// started with another engine fails with `E_RENDER_PROFILE` instead of
+    /// mixing voices.
+    Current,
+    /// Finish the pending fragments with the engine the chapter started with.
+    ///
+    /// The caller must supply the synthesizer for the stored profile; this mode
+    /// only states the intent, and [`bind_profile`] still refuses a mismatch.
+    Finish,
+    /// Delete the chapter fragments, its profile and its playback mark, then
+    /// render the whole chapter with the engine in use.
+    Restart,
+}
+
+impl RenderMode {
+    /// Parses the name used by the command line and the webview.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "current" => Some(Self::Current),
+            "finish" => Some(Self::Finish),
+            "restart" => Some(Self::Restart),
+            _ => None,
+        }
+    }
+
+    /// Stable name used across the IPC boundary.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Current => "current",
+            Self::Finish => "finish",
+            Self::Restart => "restart",
+        }
+    }
+}
+
 /// Renders a chapter into persisted fragments.
 ///
 /// Fragments already in `Validated` state are skipped, so calling this function
 /// again after an interrupted run resumes where it stopped. Per-fragment
 /// failures are recorded in the store and do not abort the remaining work.
+///
+/// This is [`render_chapter_mode`] with [`RenderMode::Current`].
 ///
 /// # Errors
 ///
@@ -164,6 +204,34 @@ pub async fn render_chapter(
     text: &str,
     config: &RenderConfig,
 ) -> Result<RenderReport, RenderError> {
+    render_chapter_mode(
+        store,
+        synthesizer,
+        chapter,
+        text,
+        config,
+        RenderMode::Current,
+    )
+    .await
+}
+
+/// Renders a chapter with an explicit completion mode.
+///
+/// # Errors
+///
+/// Returns [`RenderError::EmptyChapter`] when the text is blank,
+/// [`RenderError::Tts`] for invalid configuration, [`RenderError::Store`] when
+/// the database cannot be read or written, and
+/// [`RenderError::ProfileMismatch`] when the chapter belongs to another engine
+/// and the mode is not [`RenderMode::Restart`].
+pub async fn render_chapter_mode(
+    store: Arc<dyn AudiobookStore>,
+    synthesizer: Arc<SpeechSynthesizer>,
+    chapter: ChapterId,
+    text: &str,
+    config: &RenderConfig,
+    mode: RenderMode,
+) -> Result<RenderReport, RenderError> {
     config.validate()?;
     let segmenter = TextSegmenter::new(config.max_segment_chars)?;
     let texts: Vec<String> = segmenter
@@ -175,6 +243,9 @@ pub async fn render_chapter(
         return Err(RenderError::EmptyChapter);
     }
 
+    if mode == RenderMode::Restart {
+        store.reset_chapter(chapter)?;
+    }
     store.sync_fragments(chapter, &texts)?;
     store.reset_interrupted(chapter)?;
     let snapshot = store.fragments(chapter)?;
@@ -426,6 +497,15 @@ mod tests {
         ] {
             assert!(config.validate().is_err());
         }
+    }
+
+    #[test]
+    fn render_modes_round_trip_through_their_names() {
+        for mode in [RenderMode::Current, RenderMode::Finish, RenderMode::Restart] {
+            assert_eq!(RenderMode::parse(mode.as_str()), Some(mode));
+        }
+        assert_eq!(RenderMode::parse("restart "), None);
+        assert_eq!(RenderMode::parse("magic"), None);
     }
 
     #[test]

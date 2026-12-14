@@ -12,7 +12,7 @@ use std::sync::Arc;
 use clap::Parser;
 use sonovia_application::{
     assemble_book, render_document_chapter, AssemblyError, AssemblyJob, DocumentRenderJob,
-    RenderConfig, RenderError, SpeechSynthesizer,
+    RenderConfig, RenderError, RenderMode, SpeechSynthesizer,
 };
 use sonovia_audio::Mp3Assembler;
 use sonovia_cli::cli::{
@@ -145,6 +145,7 @@ async fn run_render(args: RenderArgs) -> ExitCode {
         path: &args.input,
         chapter: args.chapter,
         config: &render_config,
+        mode: RenderMode::Current,
     })
     .await
     {

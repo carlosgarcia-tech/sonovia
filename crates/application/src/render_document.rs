@@ -9,7 +9,7 @@ use std::sync::Arc;
 use sonovia_domain::{AudiobookStore, BookRecord, ChapterRecord, DocumentError};
 
 use crate::documents::{extract_document_chapter, inspect_document};
-use crate::render::{render_chapter, RenderConfig, RenderError, RenderReport};
+use crate::render::{render_chapter_mode, RenderConfig, RenderError, RenderMode, RenderReport};
 use crate::synthesizer::SpeechSynthesizer;
 
 /// Inputs of one document render.
@@ -24,6 +24,8 @@ pub struct DocumentRenderJob<'a> {
     pub chapter: usize,
     /// Concurrency and segmentation limits.
     pub config: &'a RenderConfig,
+    /// How to treat fragments left by a previous engine.
+    pub mode: RenderMode,
 }
 
 /// Records produced by a document render.
@@ -71,12 +73,13 @@ pub async fn render_document_chapter(
 
     let book_id = job.store.upsert_book(&book)?;
     let chapter_id = job.store.upsert_chapter(book_id, &chapter)?;
-    let report = render_chapter(
+    let report = render_chapter_mode(
         job.store,
         job.synthesizer,
         chapter_id,
         &chapter.text,
         job.config,
+        job.mode,
     )
     .await?;
     Ok(DocumentRenderReport {

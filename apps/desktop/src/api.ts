@@ -15,8 +15,8 @@ import type {
 const tauriBackend: Backend = {
   listLibrary: () => invoke<BookView[]>("list_library"),
   inspectBook: (path) => invoke<DocumentInfo>("inspect_book", { path }),
-  renderChapter: (bookPath, chapter) =>
-    invoke<RenderSummary>("render_chapter", { bookPath, chapter }),
+  renderChapter: (bookPath, chapter, mode) =>
+    invoke<RenderSummary>("render_chapter", { bookPath, chapter, mode }),
   assembleBook: (bookPath) => invoke<AssemblySummary>("assemble_book", { bookPath }),
   loadBook: (bookPath) => invoke<BookView>("load_book", { bookPath }),
   saveResume: (bookPath, chapter, positionMs) =>

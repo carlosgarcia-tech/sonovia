@@ -212,7 +212,9 @@ npm run tauri dev
 
 La app abre una ventana con la biblioteca persistida, permite importar un EPUB o
 PDF, renderizar capítulos, ensamblar y reproducir con reanudación
-automática. Los datos viven en el directorio de datos de la aplicación
+automática. Si un capítulo empezó con otra voz, pregunta si terminarlo con la
+voz anterior o rehacerlo completo, sin mezclar motores. Los datos viven en el
+directorio de datos de la aplicación
 (`sonovia.db` y `audio/<libro>-<hash>/`, un directorio por libro).
 
 La guía completa para preparar el equipo, compilar, descargar las voces y usar

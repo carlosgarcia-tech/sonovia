@@ -26,6 +26,8 @@ pub use player::{
     track_path, BookView, ChapterProfile, ChapterState, ChapterTrack, ChapterView, PlayerError,
     PlayerResult,
 };
-pub use render::{render_chapter, RenderConfig, RenderError, RenderReport};
+pub use render::{
+    render_chapter, render_chapter_mode, RenderConfig, RenderError, RenderMode, RenderReport,
+};
 pub use render_document::{render_document_chapter, DocumentRenderJob, DocumentRenderReport};
 pub use synthesizer::{SpeechSynthesizer, SynthesisReport};

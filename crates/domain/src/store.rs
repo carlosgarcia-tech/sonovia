@@ -261,6 +261,19 @@ pub trait AudiobookStore: Send + Sync {
     /// Returns [`crate::StoreError::NotFound`] when the chapter does not exist
     /// or another storage error.
     fn set_chapter_profile(&self, chapter: ChapterId, profile: &RenderProfile) -> StoreResult<()>;
+
+    /// Removes every fragment, the render profile and the playback mark of one
+    /// chapter so it can be rendered again from scratch.
+    ///
+    /// Audio of other chapters, their playback marks and the assembled files
+    /// are untouched. The delete runs in one transaction: either the chapter
+    /// is left empty and unbound or nothing changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::StoreError::NotFound`] when the chapter does not exist
+    /// or another storage error.
+    fn reset_chapter(&self, chapter: ChapterId) -> StoreResult<()>;
 }
 
 #[cfg(test)]

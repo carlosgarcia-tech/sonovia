@@ -468,3 +468,73 @@ fn writing_the_profile_of_a_missing_chapter_fails() {
         }
     ));
 }
+
+#[test]
+fn resetting_a_chapter_clears_only_its_fragments_profile_and_mark() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let (book_id, first) = seed(&store);
+    let second = store
+        .upsert_chapter(
+            book_id,
+            &ChapterRecord {
+                index: 2,
+                parser_id: "epub:ch2".to_owned(),
+                title: "Capítulo 2".to_owned(),
+                level: 1,
+                text: "tres.".to_owned(),
+            },
+        )
+        .expect("second chapter");
+    let profile = RenderProfile::new(
+        EngineChoice::Local,
+        VoiceId::spanish_local(),
+        VoiceId::english_local(),
+    );
+    for chapter in [first, second] {
+        let fragments = store
+            .sync_fragments(chapter, &texts(&["uno."]))
+            .expect("sync");
+        assert!(store.claim_fragment(fragments[0].id, 3).expect("claim"));
+        store
+            .mark_validated(fragments[0].id, b"audio", Some(500), &stamp())
+            .expect("validate");
+        store
+            .set_chapter_profile(chapter, &profile)
+            .expect("write profile");
+        store
+            .save_position(chapter, &PlaybackPosition { position_ms: 1_200 })
+            .expect("save mark");
+    }
+
+    store.reset_chapter(first).expect("reset");
+
+    assert!(store.fragments(first).expect("fragments").is_empty());
+    assert_eq!(store.chapter_profile(first).expect("profile"), None);
+    assert_eq!(store.position(first).expect("position"), None);
+    assert_eq!(store.fragments(second).expect("fragments").len(), 1);
+    assert_eq!(
+        store.chapter_profile(second).expect("profile"),
+        Some(profile),
+        "another chapter keeps its profile"
+    );
+    assert_eq!(
+        store.position(second).expect("position"),
+        Some(PlaybackPosition { position_ms: 1_200 }),
+        "another chapter keeps its playback mark"
+    );
+}
+
+#[test]
+fn resetting_a_missing_chapter_fails() {
+    let store = SqliteStore::open_in_memory().expect("store");
+    let error = store
+        .reset_chapter(ChapterId::new(404))
+        .expect_err("unknown chapter");
+    assert!(matches!(
+        error,
+        StoreError::NotFound {
+            entity: "chapter",
+            id: 404
+        }
+    ));
+}

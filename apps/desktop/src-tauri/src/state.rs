@@ -6,6 +6,7 @@
 //! synthesizer lives behind a lock that is replaced as a whole.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use sonovia_application::{SpeechSynthesizer, SynthesisConfig};
@@ -36,6 +37,19 @@ pub struct AppState {
     synthesizer: RwLock<Option<Arc<SpeechSynthesizer>>>,
     engine: RwLock<EngineChoice>,
     download: Mutex<Option<Arc<DownloadControl>>>,
+    rendering: Arc<AtomicBool>,
+}
+
+/// Keeps the render slot taken until the chapter command finishes.
+///
+/// Dropping it on success, failure or panic releases the slot, so a failed
+/// render never blocks the next attempt.
+pub struct RenderReservation(Arc<AtomicBool>);
+
+impl Drop for RenderReservation {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl AppState {
@@ -68,6 +82,7 @@ impl AppState {
             synthesizer: RwLock::new(synthesizer),
             engine: RwLock::new(engine),
             download: Mutex::new(None),
+            rendering: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -103,9 +118,50 @@ impl AppState {
             })
     }
 
+    /// Synthesis pipeline for one engine, which may differ from the current one.
+    ///
+    /// Finishing a chapter started with another voice needs the engine it
+    /// started with. The current synthesizer is reused when the engines match;
+    /// otherwise a new one is built, so the offline path still reports
+    /// `E_LOCAL_MODEL` when the stored voice has no models.
+    ///
+    /// # Errors
+    ///
+    /// Returns `E_LOCAL_MODEL` for a missing offline model, `E_CONFIG` when
+    /// this build cannot provide the engine, or the same errors as
+    /// [`Self::synthesizer`].
+    pub fn synthesizer_for(
+        &self,
+        engine: EngineChoice,
+    ) -> Result<Arc<SpeechSynthesizer>, CommandError> {
+        if self.engine() == engine {
+            return self.synthesizer();
+        }
+        Ok(Arc::new(build_synthesizer(engine, &self.model_root)?))
+    }
+
     /// Installation state of the two offline voices.
     pub fn model_status(&self) -> ModelStatus {
         ModelManager::new(&self.model_root).status()
+    }
+
+    /// Takes the single render slot shared by every window.
+    ///
+    /// The offline engine holds one model and the desktop shows global
+    /// progress, so two chapters must never render at once even from different
+    /// windows.
+    ///
+    /// # Errors
+    ///
+    /// Returns `E_RENDER_BUSY` when another chapter is already rendering.
+    pub fn begin_render(&self) -> Result<RenderReservation, CommandError> {
+        if self.rendering.swap(true, Ordering::AcqRel) {
+            return Err(CommandError::new(
+                "E_RENDER_BUSY",
+                "another chapter is already rendering; wait for it to finish",
+            ));
+        }
+        Ok(RenderReservation(Arc::clone(&self.rendering)))
     }
 
     /// Registers a running download and returns its cancellation handle.
@@ -368,5 +424,45 @@ mod tests {
         assert!(!status.installed);
         assert_eq!(status.required_bytes, status.total_bytes);
         assert_eq!(status.missing.len(), 2);
+    }
+
+    #[test]
+    fn a_second_render_is_rejected_while_one_runs() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        let reservation = state.begin_render().expect("first render");
+        let error = state
+            .begin_render()
+            .err()
+            .expect("a render is already running");
+        assert_eq!(error.code, "E_RENDER_BUSY");
+
+        drop(reservation);
+        state
+            .begin_render()
+            .expect("finishing the first render releases the slot");
+    }
+
+    #[test]
+    fn a_synthesizer_for_the_current_engine_is_reused() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        let first = state.synthesizer().expect("edge is always available");
+        let second = state
+            .synthesizer_for(EngineChoice::Edge)
+            .expect("edge is always available");
+        assert!(Arc::ptr_eq(&first, &second), "no needless rebuild");
+    }
+
+    #[test]
+    #[cfg(feature = "local")]
+    fn finishing_a_local_chapter_reports_missing_models() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let state = AppState::new(directory.path()).expect("state");
+        let error = state
+            .synthesizer_for(EngineChoice::Local)
+            .err()
+            .expect("the models were never downloaded");
+        assert_eq!(error.code, "E_LOCAL_MODEL");
     }
 }

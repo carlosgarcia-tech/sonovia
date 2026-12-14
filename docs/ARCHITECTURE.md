@@ -74,8 +74,9 @@ Contratos puros:
   `ChapterContent`.
 - `DocumentError`: error tipado con códigos estables (`E_DOC_*`).
 - Persistencia: `AudiobookStore`, identificadores opacos (`BookId`,
-  `ChapterId`, `FragmentId`), `FragmentState`, registros y `StoreError` con
-  códigos estables (`E_STORE_*`).
+  `ChapterId`, `FragmentId`), `FragmentState`, registros, `RenderProfile`
+  (motor y voces con los que empezó un capítulo) y `StoreError` con códigos
+  estables (`E_STORE_*`).
 - Lectura y reproducción: `LibraryStore` (`ChapterMeta`, listado de libros),
   `PlaybackStore` (`PlaybackPosition { position_ms }`) y `AudioAssembler`
   (`AudioFragment`, `AssembledAudio`).
@@ -140,6 +141,12 @@ Contratos puros:
 - Esquema v3 cambia la marca a `position_ms` (tiempo dentro del MP3 del
   capítulo); la migración v2→v3 suma las duraciones de los fragmentos previos y
   su offset, y reinicia a 0 solo cuando falta una duración.
+- Esquema v4 añade `render_engine`, `render_voice_es` y `render_voice_en` a cada
+  capítulo; el perfil impide mezclar motores y voces en un capítulo. Un
+  capítulo con audio anterior a v4 se lee como Edge sin voces registradas.
+- `reset_chapter` borra en una transacción los fragmentos, el perfil y la marca
+  de un capítulo; es la única operación que descarta audio y solo la usa el
+  modo `restart`.
 - `LibraryStore` expone búsqueda por ruta, listado de libros y capítulos sin
   cargar su texto.
 
@@ -182,8 +189,14 @@ Contratos puros:
   validados y sintetiza el resto con un `JoinSet` acotado por
   `RenderConfig::concurrency`. Un fallo de un fragmento se registra y no aborta
   el resto; los intentos se controlan entre ejecuciones.
+- `render_chapter_mode`: añade `RenderMode`. `current` exige que el capítulo
+  pertenezca al motor y las voces en uso; `finish` completa solo lo pendiente
+  con un sintetizador del motor guardado; `restart` vacía el capítulo con
+  `reset_chapter` y lo genera entero con la voz actual. `bind_profile` sigue
+  comprobando el perfil antes de sintetizar.
 - `render_document_chapter`: importa, persiste y renderiza en una sola llamada;
-  CLI y GUI comparten la orquestación para que no diverjan.
+  CLI y GUI comparten la orquestación para que no diverjan. El CLI fija
+  `RenderMode::Current`.
 - `RenderReport`: total, ya validados, nuevos y fallidos.
 - `assemble_book`: recorre los capítulos, salta los incompletos y escribe un MP3
   por capítulo más `manifest.json`. Compara la duración esperada con la medida.
@@ -222,8 +235,11 @@ Contratos puros:
 - `src-tauri`: shell Tauri con estado compartido (`SqliteStore`,
   `SpeechSynthesizer`, raíz de audio). Comandos: listar biblioteca, inspeccionar
   libro, renderizar capítulo, ensamblar, cargar libro y guardar/borrar la
-  marca. Las rutas se canonicalizan antes de tocar la base y los errores
-  conservan su código `E_*`.
+  marca. El render acepta `mode` (`current`, `finish`, `restart`), un solo
+  capítulo puede renderizarse a la vez (`E_RENDER_BUSY`) y, al terminar con la
+  voz guardada, se construye el sintetizador de ese motor. Las rutas se
+  canonicalizan antes de tocar la base y los errores conservan su código
+  `E_*`.
 - La base y el audio viven en `app_data_dir()` de Tauri, que resuelve el
   directorio correcto en Linux (`XDG_DATA_HOME`) y Windows (`%APPDATA%`); no hay
   rutas absolutas escritas en el código.

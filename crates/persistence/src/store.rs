@@ -370,6 +370,51 @@ impl AudiobookStore for SqliteStore {
         }
         Ok(())
     }
+
+    fn reset_chapter(&self, chapter: ChapterId) -> StoreResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction()
+            .map_err(|error| schema::storage("begin chapter reset", error))?;
+        let exists: bool = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM chapters WHERE id = ?1)",
+                [chapter.get()],
+                |row| row.get(0),
+            )
+            .map_err(|error| schema::storage("read chapter for reset", error))?;
+        if !exists {
+            return Err(StoreError::NotFound {
+                entity: "chapter",
+                id: chapter.get(),
+            });
+        }
+        transaction
+            .execute(
+                "DELETE FROM fragments WHERE chapter_id = ?1",
+                [chapter.get()],
+            )
+            .map_err(|error| schema::storage("delete chapter fragments", error))?;
+        transaction
+            .execute(
+                "UPDATE chapters
+                 SET render_engine = NULL, render_voice_es = NULL, render_voice_en = NULL,
+                     updated_at = datetime('now')
+                 WHERE id = ?1",
+                [chapter.get()],
+            )
+            .map_err(|error| schema::storage("clear chapter profile", error))?;
+        transaction
+            .execute(
+                "DELETE FROM playback_positions WHERE chapter_id = ?1",
+                [chapter.get()],
+            )
+            .map_err(|error| schema::storage("delete chapter playback mark", error))?;
+        transaction
+            .commit()
+            .map_err(|error| schema::storage("commit chapter reset", error))?;
+        Ok(())
+    }
 }
 
 /// Converts a stored voice name into a validated identifier.

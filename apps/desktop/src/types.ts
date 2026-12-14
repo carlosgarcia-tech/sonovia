@@ -6,6 +6,9 @@ export type ChapterState = "empty" | "partial" | "ready";
 /** Engine that synthesizes the audio. */
 export type EngineChoice = "edge" | "local";
 
+/** How a render treats a chapter started with another voice. */
+export type RenderMode = "current" | "finish" | "restart";
+
 /** Step of the offline model download. */
 export type ModelPhase =
   | "downloading"
@@ -99,7 +102,7 @@ export interface AssemblySummary {
 export interface Backend {
   listLibrary(): Promise<BookView[]>;
   inspectBook(path: string): Promise<DocumentInfo>;
-  renderChapter(bookPath: string, chapter: number): Promise<RenderSummary>;
+  renderChapter(bookPath: string, chapter: number, mode?: RenderMode): Promise<RenderSummary>;
   assembleBook(bookPath: string): Promise<AssemblySummary>;
   loadBook(bookPath: string): Promise<BookView>;
   saveResume(bookPath: string, chapter: number, positionMs: number): Promise<void>;
