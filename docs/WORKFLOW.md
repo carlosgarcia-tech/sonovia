@@ -331,9 +331,22 @@ voces son `es_MX-claude-high` y `en_US-libritts_r-medium`.
 
 El primer render de un capítulo fija su motor y sus dos voces. Un render
 posterior con otro motor u otra voz falla con `E_RENDER_PROFILE`; el audio ya
-generado no se borra. Para terminar un capítulo empezado con otro motor hay que
-volver a ese motor (la interfaz para elegir «Terminar con la voz anterior» o
-«Rehacer completo» llegará en una fase posterior).
+generado no se borra. En la app, ese fallo abre el diálogo **Capítulo sin
+terminar**, que ofrece «Terminar con la voz anterior» (recomendada) o «Rehacer
+completo»:
+
+- **Terminar con la voz anterior** reconstruye el sintetizador del motor
+  guardado y sintetiza solo los fragmentos que faltan. Con Edge necesita
+  conexión y envía ese texto a Microsoft; con la voz local, si faltan los
+  modelos, la app ofrece descargarlos y reintenta.
+- **Rehacer completo** borra los fragmentos, el perfil y la marca de
+  reproducción de ese capítulo, y lo vuelve a generar entero con la voz actual.
+  Los demás capítulos no cambian.
+- **Cancelar** no modifica nada.
+
+El CLI usa siempre el modo `current`; para terminar o rehacer un capítulo hay
+que hacerlo desde la app. Un segundo render simultáneo responde
+`E_RENDER_BUSY` y no toca la base.
 
 La app de escritorio **no** usa `library.db` ni `sonovia.toml`: usa `sonovia.db`
 en su directorio de datos y la configuración de síntesis por defecto.
@@ -576,7 +589,10 @@ al activar la voz local; el resto de la biblioteca funciona igual.
 - **`E_CONFIG` con `--engine local`**: la build se hizo con
   `--no-default-features` o sin la feature `local`.
 - **`E_RENDER_PROFILE`**: el capítulo se empezó a renderizar con otro motor o
-  con otras voces. Hay que terminarlo con el motor anterior o rehacerlo.
+  con otras voces. La app pregunta si terminarlo con la voz anterior o rehacerlo
+  completo; cancelar no cambia nada.
+- **`E_RENDER_BUSY`**: ya hay un capítulo renderizándose, por ejemplo desde otra
+  ventana. Espera a que termine; la base no se modifica.
 - **`E_NETWORK`, `E_TIMEOUT` o `E_UNAVAILABLE` con Edge**: Edge TTS es un
   servicio externo de Microsoft. Comprueba la conexión, el proxy y los
   cortafuegos; el texto sale de la máquina durante la síntesis.

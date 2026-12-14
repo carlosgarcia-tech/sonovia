@@ -85,6 +85,7 @@ Mensajes que produce la interfaz:
 | Render en curso, con total | `Sintetizando el capítulo…` y detalle `n de m fragmentos · p % · faltan aprox. t`. Hasta reunir 3 fragmentos nuevos el detalle dice `Calculando…`. |
 | Render correcto | `Capítulo listo: <n> fragmento(s), <m> nuevos.` |
 | Render con fallos | `El capítulo se guardó con <n> fragmento(s) fallido(s). Vuelve a renderizarlo.` |
+| Capítulo sin terminar, cancelado | `No se cambió nada: el capítulo sigue como estaba.` |
 | Ensamblado en curso | `Ensamblando…` con barra indeterminada. |
 | Ensamblado correcto | `Audiolibro listo: <n> capítulo(s).` y, si hubo omitidos, `<m> capítulo(s) quedaron pendientes.` |
 | Capítulo terminado | `Capítulo terminado. La marca de reanudación se ha borrado.` |
@@ -140,6 +141,26 @@ La cabecera tiene un selector `Voz` con dos opciones: `En línea (Edge)` y
   activa.
 - Si la voz guardada es la local y faltan los modelos, la app arranca igual;
   renderizar responde `E_LOCAL_MODEL` y la descarga se ofrece al elegir la voz.
+
+### 3.5 Capítulo sin terminar
+
+Cuando un capítulo empezó a generarse con otra voz y el render actual responde
+`E_RENDER_PROFILE`, la app abre el diálogo **Capítulo sin terminar**. Antes de
+eso no se sintetiza nada y la base queda intacta.
+
+- La introducción nombra el capítulo, el motor y las voces que lo empezaron, y
+  la voz activa ahora.
+- **Terminar con la voz anterior** (opción recomendada, recibe el foco)
+  sintetiza solo los fragmentos que faltan con el motor guardado. Aviso: con
+  Edge necesita conexión y envía ese texto a Microsoft; con la voz local no se
+  toca el audio ya generado.
+- **Rehacer completo** avisa de que se borrará el audio de ese capítulo y se
+  generará de nuevo con la voz actual; el resto de capítulos no cambia.
+- **Cancelar** o `Esc` cierran el diálogo sin renderizar y muestran
+  `No se cambió nada: el capítulo sigue como estaba.`
+- Si el capítulo guardado es local y sus modelos faltan al terminar, se abre el
+  diálogo de descarga y, al instalarse, se reintenta el mismo modo. Nunca se cae
+  a Edge automáticamente.
 
 ## 4. Pantalla: biblioteca vacía
 
@@ -470,6 +491,20 @@ capítulo.
 3. El resumen puede indicar `0 nuevos`.
 4. El libro se vuelve a seleccionar en la biblioteca.
 
+### 9.6 Capítulo empezado con otra voz
+
+1. Cambiar de voz en el selector, por ejemplo de Edge a `Sin conexión (CPU)`.
+2. Pulsar `Reintentar` en un capítulo `Incompleto` que empezó con la otra voz.
+3. Elegir en **Capítulo sin terminar**:
+   - `Terminar con la voz anterior` para conservar el audio y sintetizar solo lo
+     que falta, o
+   - `Rehacer completo` para borrar el audio de ese capítulo y generarlo entero
+     con la voz actual.
+4. Seguir el progreso; al terminar, el capítulo queda `Falta ensamblar` o
+   `Listo para escuchar` según tuviera pista.
+5. Volver a ensamblar para actualizar el MP3.
+6. Si se cancela, el capítulo conserva sus fragmentos, su perfil y su marca.
+
 ## 10. Errores visibles
 
 ### 10.1 Importación
@@ -492,6 +527,8 @@ capítulo.
 | `E_EMPTY_TEXT` | El capítulo queda vacío tras normalizar. |
 | `E_RENDER_EMPTY` | El capítulo no produce fragmentos. |
 | `E_RENDER_TASK` | Una tarea de síntesis termina de forma anómala. |
+| `E_RENDER_PROFILE` | El capítulo pertenece a otro motor u otras voces; el diálogo ofrece terminarlo o rehacerlo. |
+| `E_RENDER_BUSY` | Ya hay un capítulo renderizándose. |
 | `E_CONFIG` | Configuración de síntesis inválida. |
 | `E_LANGUAGE` | Idioma no soportado. |
 | `E_UNAVAILABLE` | El motor TTS no está disponible. |
@@ -557,7 +594,7 @@ La app usa el directorio de datos de Tauri, resuelto a partir del identificador
 Contenido:
 
 - `sonovia.db`: SQLite en modo WAL con libros, capítulos, fragmentos y marcas de
-  reproducción. Esquema `user_version = 3`.
+  reproducción. Esquema `user_version = 4`.
 - `audio/<slug>-<hash>/`: un directorio por libro.
   - `chapter-0001.mp3`, `chapter-0002.mp3`, …
   - `manifest.json` con `schema_version: 1`, capítulos, omitidos y tolerancia.
@@ -640,6 +677,8 @@ durante el render.
     estado de capítulo.
   - `model-download.test.ts`: porcentaje total, etiquetas de fase y de voz,
     formato de tamaño y detección de los códigos de descarga.
+  - `chapter-completion.test.ts`: nombre de la voz anterior, introducción del
+    diálogo y avisos de terminar (conexión para Edge) y de rehacer (borrado).
 - **Playwright** (`apps/desktop/e2e/player.spec.ts`) cubre con `?mock=1`:
   - importar, renderizar, ensamblar, reproducir, guardar y reanudar,
   - mostrar un error de importación en la línea de estado,
@@ -652,11 +691,16 @@ durante el render.
   - descargar las voces antes de cambiar a la voz local,
   - cancelar la descarga y conservar la voz anterior,
   - reintentar una descarga fallida,
-  - ofrecer la descarga desde un render local sin modelos.
+  - ofrecer la descarga desde un render local sin modelos,
+  - terminar un capítulo con la voz anterior conservando los fragmentos,
+  - rehacer un capítulo con la voz actual,
+  - cancelar el diálogo sin modificar el capítulo,
+  - ofrecer la descarga al terminar un capítulo local sin modelos.
 - El backend en memoria (`src/dev-mock.ts`) simula uno o dos EPUB, un audio WAV
   de silencio de 12 s, demoras por fragmento, fallos de cada comando, progreso
   parcial y cancelación del selector, voces descargadas o ausentes
-  (`models=missing`) y el avance o el fallo de la descarga (`fail=download`).
+  (`models=missing`), el avance o el fallo de la descarga (`fail=download`) y un
+  capítulo empezado con otra voz (`profile=edge|local`).
   Solo se carga en desarrollo con `?mock=1`; el build de producción no lo
   incluye.
 - Las pruebas E2E no arrancan Tauri, no usan GTK/WebKit, no llaman a Edge TTS y
@@ -674,6 +718,7 @@ durante el render.
 | `apps/desktop/src/chapter-presentation.ts` | Texto, acciones y bloqueos de cada fila de capítulo. |
 | `apps/desktop/src/player.ts` | Reglas puras de tiempo, reanudación y guardado. |
 | `apps/desktop/src/model-download.ts` | Etiquetas, porcentaje y errores de la descarga de voces. |
+| `apps/desktop/src/chapter-completion.ts` | Textos y avisos del diálogo de capítulo sin terminar. |
 | `apps/desktop/src/api.ts` | Cliente IPC y selector de archivos. |
 | `apps/desktop/src/types.ts` | Contrato de datos entre frontend y backend. |
 | `apps/desktop/src/dev-mock.ts` | Backend en memoria para desarrollo y E2E. |

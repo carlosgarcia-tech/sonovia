@@ -121,6 +121,17 @@ El producto se construye por etapas verificables. Cada etapa compila, pasa
 - Atribución de licencias en la app y en `THIRD_PARTY_LICENSES.md`.
 - ADR `0010-offline-model-download.md`.
 
+## Etapa 11 — Terminar o rehacer un capítulo (completada)
+
+- Un capítulo empezado con otra voz ya no queda bloqueado: la app ofrece
+  `Terminar con la voz anterior` (solo fragmentos pendientes, sin borrar audio)
+  o `Rehacer completo` (borra fragmentos, perfil y marca de ese capítulo).
+- `RenderMode` (`current`, `finish`, `restart`) en la capa de aplicación; el
+  CLI mantiene `current`.
+- `reset_chapter` transaccional en el almacén; ningún otro capítulo cambia.
+- Un único render a la vez entre ventanas (`E_RENDER_BUSY`).
+- ADR `0011-chapter-completion.md`.
+
 ## Fuera de alcance por ahora
 
 - OCR de libros escaneados.

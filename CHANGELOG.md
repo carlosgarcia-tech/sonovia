@@ -36,6 +36,17 @@ Todas las versiones siguen [Semantic Versioning](https://semver.org/).
 - Crate `sonovia-models`: catálogo de modelos, descarga con progreso y
   cancelación, verificación SHA-256, extracción segura de `.tar.bz2` e
   instalación atómica.
+- Terminar un capítulo empezado con otra voz, sin mezclar motores: la app
+  ofrece «Terminar con la voz anterior» (sintetiza solo los fragmentos que
+  faltan y conserva el audio) o «Rehacer completo» (borra fragmentos, perfil y
+  marca de ese capítulo y lo genera entero con la voz actual). Cancelar no
+  cambia nada.
+- `RenderMode` (`current`, `finish`, `restart`) en `sonovia-application` y
+  `reset_chapter` transaccional en `AudiobookStore`.
+- Un único render simultáneo entre ventanas: el segundo comando responde
+  `E_RENDER_BUSY` sin tocar la base.
+- ADR `0011-chapter-completion.md`, con el flujo en `docs/WORKFLOW.md` y
+  `docs/GUI.md`.
 
 ### Fixed
 
