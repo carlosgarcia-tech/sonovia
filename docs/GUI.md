@@ -1,6 +1,6 @@
 # GUI de Sonovia
 
-Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.11.0).
+Manual de referencia de la aplicación de escritorio de Sonovia (versión 0.11.1).
 Describe la ventana, las pantallas, los estados, los flujos completos, los
 errores visibles y los datos que la interfaz guarda.
 
